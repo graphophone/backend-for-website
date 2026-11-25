@@ -2,6 +2,7 @@ use crate::{
     clients::{
         comments::{CommentsClient, comments_grpc},
         music::{MusicClient, music_grpc::CheckUploaderReq},
+        playlists::{PlaylistsClient, playlists_grpc},
     },
     handlers::error::HandlerError,
 };
@@ -42,6 +43,25 @@ pub async fn comment_owner_middleware(
         .check_owner(comments_grpc::CheckOwnerReq {
             user_id,
             comment_id,
+        })
+        .await
+    {
+        Ok(_) => Ok(next.run(req).await),
+        Err(_) => Err(HandlerError::Unauthorized),
+    }
+}
+
+pub async fn playlist_owner_middleware(
+    Extension(user_id): Extension<i64>,
+    State(mut playlists_client): State<PlaylistsClient>,
+    Path(playlist_id): Path<i64>,
+    req: Request,
+    next: Next,
+) -> Result<Response, HandlerError> {
+    match playlists_client
+        .check_uploader(playlists_grpc::CheckUploaderReq {
+            uploader_id: user_id,
+            playlist_id,
         })
         .await
     {

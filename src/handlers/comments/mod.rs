@@ -124,12 +124,7 @@ async fn get_music_comments(
     Query(query): Query<CommentsPageQuery>,
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
-    let requester_id: Result<i64, HandlerError> =
-        get_user_id_from_cookies(state.auth_client, cookies).await;
-    let requester_id = match requester_id {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    };
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
     let mut comments_client = state.comments_client;
     let mut identity_client = state.identity_client;
 
@@ -200,12 +195,7 @@ async fn get_user_comments(
     Query(query): Query<CommentsPageQuery>,
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
-    let requester_id: Result<i64, HandlerError> =
-        get_user_id_from_cookies(state.auth_client, cookies).await;
-    let requester_id = match requester_id {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    };
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
     let mut comments_client = state.comments_client;
     let mut music_client = state.music_client;
 

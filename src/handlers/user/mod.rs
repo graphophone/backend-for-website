@@ -28,6 +28,7 @@ use axum::{
 };
 use axum_cookie::{CookieLayer, CookieManager};
 use tonic::Code;
+use validator::Validate;
 
 pub mod dto;
 
@@ -45,10 +46,6 @@ async fn get_user_follows_count(
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
     let follower_id = get_user_id_from_cookies(state.auth_client, cookies).await;
-    let follower_id = match follower_id {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    };
     let mut follows_client = state.follows_client;
 
     let req = follows_grpc::GetFollowsCountReq {
@@ -342,10 +339,6 @@ async fn get_user_followings(
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
     let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
-    let requester_id = match requester_id {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    };
     let mut follows_client = state.follows_client;
 
     let req = follows_grpc::GetFollowsReq {
@@ -379,10 +372,6 @@ async fn get_user_followers(
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
     let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
-    let requester_id = match requester_id {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    };
     let mut follows_client = state.follows_client;
 
     let req = follows_grpc::GetFollowsReq {
@@ -408,6 +397,65 @@ async fn get_user_followers(
     .into_response())
 }
 
+#[axum::debug_handler]
+async fn delete_me(
+    State(state): State<UserState>,
+    Extension(user_id): Extension<i64>,
+) -> Result<Response, HandlerError> {
+    let mut identity_client = state.identity_client;
+    let req = identity_grpc::UserId { user_id };
+
+    identity_client
+        .delete_user(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?;
+
+    Ok(StatusCode::OK.into_response())
+}
+
+#[axum::debug_handler]
+async fn change_password(
+    State(state): State<UserState>,
+    Extension(user_id): Extension<i64>,
+    Json(body): Json<dto::ChangePasswordReq>,
+) -> Result<Response, HandlerError> {
+    let mut identity_client = state.identity_client;
+
+    if let Err(e) = body.validate() {
+        let desc = e
+            .field_errors()
+            .into_iter()
+            .next()
+            .unwrap()
+            .1
+            .into_iter()
+            .next()
+            .unwrap()
+            .to_string();
+        return Err(HandlerError::BadRequest(desc));
+    }
+
+    let req = identity_grpc::UpdatePasswordReq {
+        user_id,
+        old_password: body.old_password,
+        new_password: body.new_password,
+    };
+
+    let res = identity_client.update_password(req).await;
+
+    if let Err(e) = res {
+        if e.code() == Code::InvalidArgument {
+            return Err(HandlerError::BadRequest(
+                "failed to handle password".to_string(),
+            ));
+        } else {
+            return Err(HandlerError::InternalError);
+        }
+    }
+
+    Ok(StatusCode::OK.into_response())
+}
+
 pub fn create_user_router(
     auth_client: AuthClient,
     identity_client: IdentityClient,
@@ -421,6 +469,8 @@ pub fn create_user_router(
         .merge(
             Router::new()
                 .route("/me", get(get_my_profile))
+                .route("/me", delete(delete_me))
+                .route("/change-password", patch(change_password))
                 .route("/full-profile", get(get_my_full_profile))
                 .route("/update-profile", put(update_my_profile))
                 .route("/request-upload-image", patch(request_upload_image))

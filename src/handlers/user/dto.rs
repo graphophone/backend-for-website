@@ -1,3 +1,4 @@
+use crate::util::password::validate_password;
 use serde::{Deserialize, Serialize};
 use validator::Validate;
 
@@ -63,6 +64,15 @@ pub struct EditProfileReq {
     pub bio: Option<String>,
     pub country: Option<String>,
     pub city: Option<String>,
+}
+
+#[derive(Deserialize, Validate)]
+pub struct ChangePasswordReq {
+    #[serde(rename(deserialize = "oldPassword"))]
+    pub old_password: String,
+    #[serde(rename(deserialize = "newPassword"))]
+    #[validate(custom(function = "validate_password"))]
+    pub new_password: String,
 }
 
 #[derive(Deserialize)]

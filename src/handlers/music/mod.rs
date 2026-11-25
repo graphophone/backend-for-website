@@ -138,10 +138,6 @@ async fn get_full_music(
     let mut follows_client = state.follows_client;
 
     let requester_id = get_user_id_from_cookies(auth_client, cookies).await;
-    let requester_id = match requester_id {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    };
 
     let req = music_grpc::FullMusicReq {
         music_id,
@@ -291,10 +287,6 @@ async fn get_user_music(
     let mut music_client = state.music_client;
 
     let requester_id = get_user_id_from_cookies(auth_client, cookies).await;
-    let requester_id = match requester_id {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    };
 
     let req = music_grpc::UserMusicReq {
         user_id,
@@ -318,7 +310,7 @@ async fn get_user_music(
             if !is_owner && &m.upload_status != "uploaded" {
                 return None;
             }
-            Some(dto::UserMusicRes {
+            Some(dto::MusicEntry {
                 id: m.id,
                 title: m.title,
                 thumbnail_url: m.thumbnail_id,
@@ -327,6 +319,7 @@ async fn get_user_music(
                 like_count: m.like_count,
                 upload_status: m.upload_status,
                 is_liked: m.is_liked,
+                uploader: None,
             })
         })
         .collect();

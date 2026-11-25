@@ -4,12 +4,12 @@ use crate::{
     clients::{
         auth::AuthClient, categories::CategoriesClient, comments::CommentsClient,
         follows::FollowsClient, identity::identity_grpc::identity_client::IdentityClient,
-        likes::LikesClient, music::MusicClient,
+        likes::LikesClient, music::MusicClient, playlists::PlaylistsClient,
     },
     handlers::{
         auth::create_auth_router, categories::create_categories_router,
         comments::create_comments_router, likes::create_likes_router, music::create_music_router,
-        user::create_user_router,
+        playlists::create_playlists_router, user::create_user_router,
     },
 };
 use anyhow::Result;
@@ -40,6 +40,7 @@ pub async fn run(conf: config::Config) -> Result<()> {
     let likes_client = LikesClient::build(conf.services.music_catalog.clone()).await?;
     let follows_client = FollowsClient::build(conf.services.social.clone()).await?;
     let comments_client = CommentsClient::build(conf.services.social.clone()).await?;
+    let playlists_client = PlaylistsClient::build(conf.services.social.clone()).await?;
 
     let auth_conf = Arc::new(conf.auth);
 
@@ -81,6 +82,14 @@ pub async fn run(conf: config::Config) -> Result<()> {
                 auth_client.clone(),
                 identity_client.clone(),
                 music_client.clone(),
+            ),
+        )
+        .nest(
+            "/playlists",
+            create_playlists_router(
+                playlists_client,
+                identity_client.clone(),
+                auth_client.clone(),
             ),
         )
         .route(

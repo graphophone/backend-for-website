@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::handlers::user::dto::BasicProfileRes;
+use crate::handlers::{self, user::dto::BasicProfileRes};
 
 #[derive(Deserialize)]
 pub struct GetUserMusicQuery {
@@ -57,7 +57,6 @@ pub struct FullMusicRes {
     pub play_count: i64,
     #[serde(rename(serialize = "likeCount"))]
     pub like_count: i64,
-    #[serde(rename(serialize = "uploader"))]
     pub uploader: Option<BasicProfileRes>,
     pub categories: Vec<CategoryRes>,
     #[serde(rename(serialize = "uploadStatus"))]
@@ -71,13 +70,13 @@ pub struct FullMusicRes {
 #[derive(Serialize)]
 pub struct UserMusicPage {
     #[serde(rename(serialize = "musicEntries"))]
-    pub music_entries: Vec<UserMusicRes>,
+    pub music_entries: Vec<MusicEntry>,
     #[serde(rename(serialize = "totalPages"))]
     pub total_pages: i64,
 }
 
 #[derive(Serialize)]
-pub struct UserMusicRes {
+pub struct MusicEntry {
     pub id: i64,
     pub title: String,
     #[serde(rename(serialize = "thumbnailUrl"))]
@@ -92,6 +91,7 @@ pub struct UserMusicRes {
     pub upload_status: String,
     #[serde(rename(serialize = "isLiked"))]
     pub is_liked: bool,
+    pub uploader: Option<handlers::user::dto::BasicProfileRes>,
 }
 
 #[derive(Serialize)]

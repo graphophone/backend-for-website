@@ -5,3 +5,4 @@ pub mod follows;
 pub mod identity;
 pub mod likes;
 pub mod music;
+pub mod playlists;
