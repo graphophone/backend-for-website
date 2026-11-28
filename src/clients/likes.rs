@@ -1,7 +1,4 @@
-pub mod likes_grpc {
-    tonic::include_proto!("likes");
-}
-use likes_grpc::likes_client;
+use crate::clients::catalog::catalog_grpc::likes_client;
 use tonic::transport::Channel;
 
 pub type LikesClient = likes_client::LikesClient<Channel>;

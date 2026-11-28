@@ -1,8 +1,5 @@
-pub mod categories_grpc {
-    tonic::include_proto!("categories");
-}
+use crate::clients::catalog::catalog_grpc::categories_client;
 use anyhow::Result;
-use categories_grpc::categories_client;
 use tonic::transport::Channel;
 
 pub type CategoriesClient = categories_client::CategoriesClient<Channel>;

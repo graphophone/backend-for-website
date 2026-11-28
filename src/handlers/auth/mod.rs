@@ -15,28 +15,26 @@ struct AuthState {
 }
 
 #[axum::debug_handler]
-async fn login_handler(
+async fn login(
     cookies: CookieManager,
     State(state): State<AuthState>,
-    Json(req): Json<dto::LoginReq>,
+    Json(body): Json<dto::LoginReq>,
 ) -> Result<Response, HandlerError> {
     let mut identity_client = state.identity_client;
     let mut auth_client = state.auth_client;
     
-    let verify_req = identity_grpc::VerifyPasswordReq {
-        username: req.username,
-        password: req.password,
+    let req = identity_grpc::VerifyPasswordReq {
+        username: body.username,
+        password: body.password,
     };
 
-    let res = identity_client.verify_password(verify_req).await;
-    let user_id = match res {
-        Ok(user_id) => user_id.into_inner().user_id,
+    let user_id = match identity_client.verify_password(req).await {
+        Ok(v) => v.into_inner().user_id,
         Err(_) => return Err(HandlerError::Unauthorized),
     };
 
-    let login_req = auth_grpc::UserId { user_id };
-    let res = auth_client.login(login_req).await;
-    match res {
+    let req = auth_grpc::UserId { user_id };
+    match auth_client.login(req).await {
         Ok(res) => {
             let tokens = res.into_inner();
             add_token_cookies(
@@ -51,15 +49,15 @@ async fn login_handler(
 }
 
 #[axum::debug_handler]
-async fn sign_up_handler(
+async fn sign_up(
     cookies: CookieManager,
     State(state): State<AuthState>,
-    Json(req): Json<dto::SignUpReq>,
+    Json(body): Json<dto::SignUpReq>,
 ) -> Result<Response, HandlerError> {
     let mut identity_client = state.identity_client;
     let mut auth_client = state.auth_client;
 
-    if let Err(e) = req.validate() {
+    if let Err(e) = body.validate() {
         let desc = e.field_errors()
             .into_iter()
             .next()
@@ -71,15 +69,15 @@ async fn sign_up_handler(
         return Err(HandlerError::BadRequest(desc));
     }
 
-    let create_req = identity_grpc::CreateUserReq {
-        username: req.username,
-        email: req.email,
-        password: req.password,
-        first_name: req.first_name,
-        last_name: req.last_name,
+    let req = identity_grpc::CreateUserReq {
+        username: body.username,
+        email: body.email,
+        password: body.password,
+        first_name: body.first_name,
+        last_name: body.last_name,
     };
 
-    let user_id = match identity_client.create_user(create_req).await {
+    let user_id = match identity_client.create_user(req).await {
         Ok(v) => v.into_inner().user_id,
         Err(e) => {
             if e.code().eq(&Code::AlreadyExists) {
@@ -89,8 +87,8 @@ async fn sign_up_handler(
         },
     };
 
-    let login_req = auth_grpc::UserId { user_id };
-    match auth_client.login(login_req).await {
+    let req = auth_grpc::UserId { user_id };
+    match auth_client.login(req).await {
         Ok(res) => {
             let tokens = res.into_inner();
             add_token_cookies(
@@ -104,7 +102,7 @@ async fn sign_up_handler(
     }
 }
 
-async fn logout_handler(
+async fn logout(
     cookies: CookieManager,
     State(state): State<AuthState>,
 ) -> Result<Response, HandlerError> {
@@ -115,10 +113,10 @@ async fn logout_handler(
         Err(_) => return Err(HandlerError::Unauthorized),
     };
 
-    let logout_req = auth_grpc::RefreshToken {
+    let req = auth_grpc::RefreshToken {
         refresh_token,
     };
-    match auth_client.logout(logout_req).await {
+    match auth_client.logout(req).await {
         Ok(_) => {
             remove_token_cookies(&cookies);
             Ok(StatusCode::OK.into_response())
@@ -127,7 +125,7 @@ async fn logout_handler(
     }
 }
 
-async fn refresh_handler(
+async fn refresh(
     cookies: CookieManager,
     State(state): State<AuthState>,
 ) -> Result<Response, HandlerError> {
@@ -138,10 +136,10 @@ async fn refresh_handler(
         Err(_) => return Err(HandlerError::Unauthorized),
     };
 
-    let refresh_req = auth_grpc::RefreshToken {
+    let req = auth_grpc::RefreshToken {
         refresh_token,
     };
-    match auth_client.refresh_tokens(refresh_req).await {
+    match auth_client.refresh_tokens(req).await {
         Ok(res) => {
             let tokens = res.into_inner();
             add_token_cookies(
@@ -161,10 +159,10 @@ pub fn create_auth_router(
     auth_conf: Arc<AuthConfig>,
 ) -> Router {
     Router::new()
-        .route("/login", post(login_handler))
-        .route("/sign-up", post(sign_up_handler))
-        .route("/logout", delete(logout_handler))
-        .route("/refresh", patch(refresh_handler))
+        .route("/login", post(login))
+        .route("/sign-up", post(sign_up))
+        .route("/logout", delete(logout))
+        .route("/refresh", patch(refresh))
         .with_state(AuthState { identity_client, auth_client, auth_conf })
         .layer(CookieLayer::strict())
 }

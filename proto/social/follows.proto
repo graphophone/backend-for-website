@@ -1,29 +1,34 @@
 syntax = "proto3";
-package follows;
+
+package social;
+
+import "social_types.proto";
 
 service Follows {
-    rpc GetFollowsCount(GetFollowsCountReq) returns (FollowsCount);
-    rpc ToggleFollow(ToggleFollowReq) returns (Empty);
+    rpc GetFollowsCount(GetFollowsCountReq) returns (FollowsCountData);
+    rpc ToggleFollow(ToggleFollowReq) returns (UserFollowData);
     rpc GetFollowers(GetFollowsReq) returns (FollowsPage);
     rpc GetFollowings(GetFollowsReq) returns (FollowsPage);
 }
 
-message Empty {}
-
 message GetFollowsCountReq {
     int64 user_id = 1;
-    optional int64 follower_id = 2;
+    optional int64 requester_id = 2;
 }
 
-message FollowsCount {
-    int64 followings_count = 1;
-    int64 followers_count = 2;
+message FollowsCountData {
+    int64 following_count = 1;
+    int64 follower_count = 2;
     bool is_followed = 3;
 }
 
 message ToggleFollowReq {
     int64 followee_id = 1;
     int64 follower_id = 2;
+}
+
+message UserFollowData {
+    bool is_followed = 1;
 }
 
 message GetFollowsReq {
@@ -34,10 +39,10 @@ message GetFollowsReq {
 
 message FollowsPage {
     int64 total_pages = 1;
-    repeated FollowEntry follows = 2;
+    repeated FollowData follows = 2;
 }
 
-message FollowEntry {
+message FollowData {
     int64 user_id = 1;
-    FollowsCount follows_count = 2;
+    FollowsCountData follows_count = 2;
 }

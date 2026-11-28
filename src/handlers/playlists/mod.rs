@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
@@ -14,19 +12,18 @@ use validator::Validate;
 use crate::{
     clients::{
         auth::AuthClient,
+        catalog::catalog_grpc,
         identity::{IdentityClient, identity_grpc},
-        playlists::{
-            PlaylistsClient,
-            playlists_grpc::{self},
-        },
+        playlists::PlaylistsClient,
     },
     handlers::{
         error::HandlerError,
+        music::dto::BasicMusicData,
         playlists::dto::{
-            CreatePlaylistReq, EditPlaylistReq, PaginationCursor, PlaylistEntry,
-            PlaylistMusicEntry, TogglePlaylistMusicReq,
+            BasicPlaylistData, CreatePlaylistReq, PaginationCursor, PlaylistMembershipData,
+            PlaylistMusicPage, TogglePlaylistMusicReq, UpdatePlaylistReq,
         },
-        user::dto::BasicProfileRes,
+        user::{dto::BasicUserData, get_basic_users},
     },
     middleware::{
         auth::{auth_middleware, get_user_id_from_cookies},
@@ -54,19 +51,19 @@ async fn create_playlist(
 
     let mut playlists_client = state.playlists_client;
 
-    let req = playlists_grpc::CreatePlaylistReq {
+    let req = catalog_grpc::CreatePlaylistReq {
         name: body.name,
         uploader_id,
     };
 
-    let id = playlists_client
+    let playlist_id = playlists_client
         .create_playlist(req)
         .await
         .map_err(|_| HandlerError::InternalError)?
         .into_inner()
         .playlist_id;
 
-    Ok(Json(id).into_response())
+    Ok(Json(playlist_id).into_response())
 }
 
 #[axum::debug_handler]
@@ -75,10 +72,10 @@ async fn delete_playlist(
     Path(playlist_id): Path<i64>,
 ) -> Result<Response, HandlerError> {
     let mut playlists_client = state.playlists_client;
-    let req = playlists_grpc::PlaylistId { playlist_id };
+    let req = catalog_grpc::PlaylistId { playlist_id };
 
     playlists_client
-        .remove_playlist(req)
+        .delete_playlist(req)
         .await
         .map_err(|_| HandlerError::InternalError)?;
 
@@ -86,16 +83,16 @@ async fn delete_playlist(
 }
 
 #[axum::debug_handler]
-async fn edit_playlist(
+async fn update_playlist(
     State(state): State<PlaylistsState>,
     Path(playlist_id): Path<i64>,
-    Json(body): Json<EditPlaylistReq>,
+    Json(body): Json<UpdatePlaylistReq>,
 ) -> Result<Response, HandlerError> {
     body.validate()
         .map_err(|_| HandlerError::BadRequest("invalid name length".to_string()))?;
 
     let mut playlists_client = state.playlists_client;
-    let req = playlists_grpc::UpdatePlaylistReq {
+    let req = catalog_grpc::UpdatePlaylistReq {
         playlist_id,
         new_name: body.new_name,
     };
@@ -115,80 +112,53 @@ async fn toggle_playlist_music(
     Json(body): Json<TogglePlaylistMusicReq>,
 ) -> Result<Response, HandlerError> {
     let mut playlists_client = state.playlists_client;
-    let req = playlists_grpc::TogglePlaylistMusicReq {
+    let req = catalog_grpc::TogglePlaylistMusicReq {
         playlist_id,
         music_id: body.music_id,
     };
 
-    playlists_client
+    let membership = playlists_client
         .toggle_playlist_music(req)
         .await
-        .map_err(|_| HandlerError::InternalError)?;
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner();
 
-    Ok(StatusCode::OK.into_response())
+    Ok(Json(PlaylistMembershipData::from(membership)).into_response())
 }
 
 #[axum::debug_handler]
-async fn get_playlists_for_user(
+async fn get_user_playlists(
     State(state): State<PlaylistsState>,
-    Path(uploader_id): Path<i64>,
+    Path(user_id): Path<i64>,
     Query(query): Query<PaginationCursor>,
 ) -> Result<Response, HandlerError> {
     let mut playlists_client = state.playlists_client;
-    let mut identity_client = state.identity_client;
 
-    let req = playlists_grpc::UserPlaylistsReq {
-        uploader_id,
+    let req = catalog_grpc::GetUserPlaylistsReq {
+        user_id,
         last_id: query.last_id,
     };
 
     let playlists = playlists_client
-        .get_playlists_for_user(req)
+        .get_user_playlists(req)
         .await
         .map_err(|_| HandlerError::InternalError)?
         .into_inner()
-        .playlist_entries;
+        .playlists;
 
-    let req = identity_grpc::UserIds {
-        user_ids: playlists.iter().map(|v| v.uploader_id).collect(),
-    };
-
-    let profiles: Option<HashMap<i64, _>> = match identity_client.get_profiles(req).await {
-        Ok(res) => Some(
-            res.into_inner()
-                .profiles
-                .into_iter()
-                .map(|v| (v.user_id, v))
-                .collect(),
-        ),
-        Err(_) => None,
-    };
+    let user_ids = playlists.iter().map(|v| v.uploader_id).collect();
+    let users = get_basic_users(state.identity_client, user_ids).await.ok();
 
     Ok(Json(
         playlists
             .into_iter()
             .map(|playlist| {
-                let uploader = profiles
+                let uploader = users
                     .as_ref()
-                    .map(|profiles| {
-                        profiles
-                            .get(&playlist.uploader_id)
-                            .map(|p| BasicProfileRes {
-                                user_id: p.user_id,
-                                username: p.username.clone(),
-                                avatar_url: p.avatar_id.clone(),
-                                follows_count: None,
-                            })
-                    })
-                    .unwrap_or(None);
-                PlaylistEntry {
-                    id: playlist.id,
-                    name: playlist.name,
-                    uploader,
-                    thumbnail_id: playlist.thumbnail_id,
-                }
+                    .and_then(|users| users.get(&playlist.uploader_id).cloned());
+                BasicPlaylistData::new(playlist, uploader)
             })
-            .collect::<Vec<PlaylistEntry>>(),
+            .collect::<Vec<BasicPlaylistData>>(),
     )
     .into_response())
 }
@@ -202,67 +172,38 @@ async fn get_playlist_music(
 ) -> Result<Response, HandlerError> {
     let auth_client = state.auth_client;
     let mut playlists_client = state.playlists_client;
-    let mut identity_client = state.identity_client;
     let requester_id = get_user_id_from_cookies(auth_client, cookies).await;
 
-    let req = playlists_grpc::PlaylistMusicReq {
+    let req = catalog_grpc::GetPlaylistMusicReq {
         playlist_id,
         last_id: query.last_id,
         requester_id,
     };
 
-    let playlists = playlists_client
+    let music_page = playlists_client
         .get_playlist_music(req)
         .await
         .map_err(|_| HandlerError::InternalError)?
-        .into_inner()
-        .music_entries;
+        .into_inner();
 
-    let req = identity_grpc::UserIds {
-        user_ids: playlists.iter().map(|v| v.uploader_id).collect(),
-    };
+    let user_ids = music_page.music.iter().map(|v| v.uploader_id).collect();
+    let users = get_basic_users(state.identity_client, user_ids).await.ok();
 
-    let profiles: Option<HashMap<i64, _>> = match identity_client.get_profiles(req).await {
-        Ok(res) => Some(
-            res.into_inner()
-                .profiles
-                .into_iter()
-                .map(|v| (v.user_id, v))
-                .collect(),
-        ),
-        Err(_) => None,
-    };
+    let music = music_page
+        .music
+        .into_iter()
+        .map(|v| {
+            let uploader = users
+                .as_ref()
+                .and_then(|users| users.get(&v.uploader_id).cloned());
+            BasicMusicData::new(v, uploader)
+        })
+        .collect();
 
-    Ok(Json(
-        playlists
-            .into_iter()
-            .map(|music| {
-                let uploader = profiles
-                    .as_ref()
-                    .map(|profiles| {
-                        profiles.get(&music.uploader_id).map(|p| BasicProfileRes {
-                            user_id: p.user_id,
-                            username: p.username.clone(),
-                            avatar_url: p.avatar_id.clone(),
-                            follows_count: None,
-                        })
-                    })
-                    .unwrap_or(None);
-                PlaylistMusicEntry {
-                    playlist_music_id: music.playlist_music_id,
-                    music_id: music.music_id,
-                    title: music.title,
-                    thumbnail_url: music.thumbnail_id,
-                    duration_seconds: music.duration_seconds,
-                    play_count: music.play_count,
-                    like_count: music.like_count,
-                    upload_status: music.upload_status,
-                    is_liked: music.is_liked,
-                    uploader,
-                }
-            })
-            .collect::<Vec<PlaylistMusicEntry>>(),
-    )
+    Ok(Json(PlaylistMusicPage {
+        music,
+        last_id: music_page.last_id,
+    })
     .into_response())
 }
 
@@ -275,35 +216,20 @@ async fn get_playlist(
     let mut identity_client = state.identity_client;
 
     let playlist = playlists_client
-        .get_playlist(playlists_grpc::PlaylistId { playlist_id })
+        .get_basic_playlist(catalog_grpc::PlaylistId { playlist_id })
         .await
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 
     let uploader = identity_client
-        .get_basic_profile(identity_grpc::UserId {
+        .get_basic_user(identity_grpc::UserId {
             user_id: playlist.uploader_id,
         })
         .await
-        .map(|v| {
-            let profile = v.into_inner();
+        .ok()
+        .map(|v| BasicUserData::from(v.into_inner()));
 
-            Some(BasicProfileRes {
-                user_id: profile.user_id,
-                username: profile.username,
-                avatar_url: profile.avatar_id,
-                follows_count: None,
-            })
-        })
-        .unwrap_or(None);
-
-    Ok(Json(PlaylistEntry {
-        id: playlist.id,
-        name: playlist.name,
-        uploader: uploader,
-        thumbnail_id: playlist.thumbnail_id,
-    })
-    .into_response())
+    Ok(Json(BasicPlaylistData::new(playlist, uploader)).into_response())
 }
 
 pub fn create_playlists_router(
@@ -312,17 +238,17 @@ pub fn create_playlists_router(
     auth_client: AuthClient,
 ) -> Router {
     Router::new()
-        .route("/user-playlists/{user_id}", get(get_playlists_for_user))
+        .route("/user/{user_id}", get(get_user_playlists))
         .route("/{playlist_id}/music", get(get_playlist_music))
         .route("/{playlist_id}", get(get_playlist))
         .merge(
             Router::new()
-                .merge(Router::new().route("/create", post(create_playlist)))
+                .merge(Router::new().route("/", post(create_playlist)))
                 .merge(
                     Router::new()
                         .route("/{playlist_id}", delete(delete_playlist))
-                        .route("/{playlist_id}", patch(edit_playlist))
-                        .route("/{playlist_id}/toggle-music", patch(toggle_playlist_music))
+                        .route("/{playlist_id}", patch(update_playlist))
+                        .route("/{playlist_id}/music", patch(toggle_playlist_music))
                         .layer(from_fn_with_state(
                             playlists_client.clone(),
                             playlist_owner_middleware,

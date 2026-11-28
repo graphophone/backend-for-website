@@ -1,7 +1,4 @@
-pub mod playlists_grpc {
-    tonic::include_proto!("playlists");
-}
-use playlists_grpc::playlists_client;
+use crate::clients::catalog::catalog_grpc::playlists_client;
 use tonic::transport::Channel;
 
 pub type PlaylistsClient = playlists_client::PlaylistsClient<Channel>;

@@ -9,6 +9,7 @@ pub struct LoginReq {
 }
 
 #[derive(Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
 pub struct SignUpReq {
     #[validate(length(min = 1, max = 16))]
     pub username: String,
@@ -16,8 +17,6 @@ pub struct SignUpReq {
     pub email: String,
     #[validate(custom(function = "validate_password"))]
     pub password: String,
-    #[serde(rename(deserialize = "firstName"))]
     pub first_name: Option<String>,
-    #[serde(rename(deserialize = "lastName"))]
     pub last_name: Option<String>,
 }

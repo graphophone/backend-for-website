@@ -1,7 +1,4 @@
-pub mod comments_grpc {
-    tonic::include_proto!("comments");
-}
-use comments_grpc::comments_client;
+use crate::clients::social::social_grpc::comments_client;
 use tonic::transport::Channel;
 
 pub type CommentsClient = comments_client::CommentsClient<Channel>;

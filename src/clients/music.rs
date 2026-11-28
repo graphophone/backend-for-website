@@ -1,7 +1,4 @@
-pub mod music_grpc {
-    tonic::include_proto!("music");
-}
-use music_grpc::music_client;
+use crate::clients::catalog::catalog_grpc::music_client;
 use tonic::transport::Channel;
 
 pub type MusicClient = music_client::MusicClient<Channel>;

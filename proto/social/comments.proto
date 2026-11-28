@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package social;
+
+import "social_types.proto";
+
+service Comments {
+    rpc CreateComment(CreateCommentReq) returns (Empty);
+    rpc DeleteComment(CommentId) returns (Empty);
+    rpc UpdateComment(UpdateCommentReq) returns (Empty);
+    rpc CheckOwner(CheckCommentOwnerReq) returns (Empty);
+    rpc ToggleCommentLike(ToggleCommentLikeReq) returns (CommentLikeData);
+    rpc GetMusicComments(GetMusicCommentsReq) returns (CommentsPage);
+    rpc GetUserComments(GetUserCommentsReq) returns (CommentsPage);
+}
+
+message CreateCommentReq {
+    int64 music_id = 1;
+    int64 user_id = 2;
+    string content = 3;
+}
+
+message CommentId {
+    int64 comment_id = 1;
+}
+
+message UpdateCommentReq {
+    int64 comment_id = 1;
+    string new_content = 2;
+}
+
+message CheckCommentOwnerReq {
+    int64 user_id = 1;
+    int64 comment_id = 2;
+}
+
+message ToggleCommentLikeReq {
+    int64 user_id = 1;
+    int64 comment_id = 2;
+}
+
+message CommentLikeData {
+    bool is_liked = 1;
+}
+
+message GetMusicCommentsReq {
+    int64 music_id = 1;
+    int64 page_number = 2;
+    optional int64 requester_id = 3;
+}
+
+message GetUserCommentsReq {
+    int64 user_id = 1;
+    int64 page_number = 2;
+    optional int64 requester_id = 3;
+}
+
+message CommentsPage {
+    int64 total_pages = 1;
+    repeated CommentData comments = 2;
+}
+
+message CommentData {
+    int64 comment_id = 1;
+    int64 commenter_id = 2;
+    int64 music_id = 3;
+    string content = 4;
+    int64 created_at = 5;
+    int64 like_count = 6;
+    bool is_liked = 7;
+}

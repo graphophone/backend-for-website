@@ -1,64 +1,76 @@
 use serde::{Deserialize, Serialize};
 
-use crate::handlers;
+use crate::{
+    clients::social::social_grpc,
+    handlers::{music::dto::BasicMusicData, user::dto::BasicUserData},
+};
 
 #[derive(Deserialize)]
-pub struct AddCommentReq {
-    #[serde(rename(deserialize = "musicId"))]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCommentReq {
     pub music_id: i64,
     pub content: String,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateCommentReq {
-    #[serde(rename(deserialize = "newContent"))]
     pub new_content: String,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CommentsPageQuery {
-    #[serde(rename(deserialize = "pageNumber"))]
     pub page_number: i64,
 }
 
 #[derive(Serialize)]
-pub struct MusicCommentsPage {
-    #[serde(rename(serialize = "totalPages"))]
-    pub total_pages: i64,
-    pub comments: Vec<MusicCommentEntry>,
-}
-
-#[derive(Serialize)]
-pub struct MusicCommentEntry {
-    #[serde(rename(serialize = "commentId"))]
+#[serde(rename_all = "camelCase")]
+pub struct CommentData {
     pub comment_id: i64,
-    pub profile: Option<handlers::user::dto::MyProfileRes>,
     pub content: String,
-    #[serde(rename(serialize = "likesCount"))]
-    pub likes_count: i64,
-    #[serde(rename(serialize = "isLiked"))]
+    pub like_count: i64,
     pub is_liked: bool,
-    #[serde(rename(serialize = "createdAt"))]
     pub created_at: i64,
+    pub commenter: Option<BasicUserData>,
+    pub music: Option<BasicMusicData>,
+}
+
+impl CommentData {
+    pub fn new(
+        comment: social_grpc::CommentData,
+        commenter: Option<BasicUserData>,
+        music: Option<BasicMusicData>,
+    ) -> Self {
+        CommentData {
+            comment_id: comment.comment_id,
+            content: comment.content,
+            like_count: comment.like_count,
+            is_liked: comment.is_liked,
+            created_at: comment.created_at,
+            commenter,
+            music,
+        }
+    }
 }
 
 #[derive(Serialize)]
-pub struct UserCommentsPage {
-    #[serde(rename(serialize = "totalPages"))]
+#[serde(rename_all = "camelCase")]
+pub struct CommentsPage {
     pub total_pages: i64,
-    pub comments: Vec<UserCommentEntry>,
+    pub comments: Vec<CommentData>,
 }
 
 #[derive(Serialize)]
-pub struct UserCommentEntry {
-    #[serde(rename(serialize = "commentId"))]
-    pub comment_id: i64,
-    pub music: Option<handlers::music::dto::ShortMusicRes>,
-    pub content: String,
-    #[serde(rename(serialize = "likesCount"))]
-    pub likes_count: i64,
-    #[serde(rename(serialize = "isLiked"))]
+#[serde(rename_all = "camelCase")]
+pub struct CommentLikeData {
     pub is_liked: bool,
-    #[serde(rename(serialize = "createdAt"))]
-    pub created_at: i64,
+}
+
+impl From<social_grpc::CommentLikeData> for CommentLikeData {
+    fn from(data: social_grpc::CommentLikeData) -> Self {
+        CommentLikeData {
+            is_liked: data.is_liked,
+        }
+    }
 }

@@ -1,101 +1,132 @@
 use serde::{Deserialize, Serialize};
 
-use crate::handlers::{self, user::dto::BasicProfileRes};
+use crate::{
+    clients::catalog::catalog_grpc,
+    handlers::{categories::dto::CategoryData, user::dto::BasicUserData},
+};
 
 #[derive(Deserialize)]
-pub struct GetUserMusicQuery {
-    #[serde(rename(deserialize = "pageNumber"))]
+#[serde(rename_all = "camelCase")]
+pub struct UserMusicPageQuery {
     pub page_number: i32,
 }
 
 #[derive(Deserialize)]
-pub struct UploadMusicReq {
+#[serde(rename_all = "camelCase")]
+pub struct CreateMusicReq {
     pub title: String,
     pub description: Option<String>,
-    #[serde(rename(deserialize = "categoriesIds"))]
     pub categories_ids: Vec<i64>,
 }
 
-pub type UpdateMusicReq = UploadMusicReq;
+pub type UpdateMusicReq = CreateMusicReq;
 
 #[derive(Deserialize)]
-pub struct UplodaReq {
-    #[serde(rename(deserialize = "mimeType"))]
+#[serde(rename_all = "camelCase")]
+pub struct UploadAssetReq {
     pub mime_type: String,
 }
 
 #[derive(Serialize)]
-pub struct UploadAssetRes {
-    #[serde(rename(serialize = "uploadUrl"))]
+#[serde(rename_all = "camelCase")]
+pub struct UploadAssetData {
     pub upload_url: String,
-    #[serde(rename(serialize = "assetId"))]
     pub asset_id: String,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NotifyUploadAssetReq {
-    #[serde(rename(deserialize = "assetId"))]
     pub asset_id: String,
 }
 
 #[derive(Serialize)]
-pub struct CategoryRes {
-    pub id: i64,
-    pub name: String,
-}
-
-#[derive(Serialize)]
-pub struct FullMusicRes {
+#[serde(rename_all = "camelCase")]
+pub struct FullMusicData {
     pub id: i64,
     pub title: String,
     pub description: Option<String>,
-    #[serde(rename(serialize = "thumbnailUrl"))]
     pub thumbnail_url: Option<String>,
-    #[serde(rename(serialize = "durationSeconds"))]
     pub duration_seconds: Option<i64>,
-    #[serde(rename(serialize = "playCount"))]
     pub play_count: i64,
-    #[serde(rename(serialize = "likeCount"))]
     pub like_count: i64,
-    pub uploader: Option<BasicProfileRes>,
-    pub categories: Vec<CategoryRes>,
-    #[serde(rename(serialize = "uploadStatus"))]
+    pub uploader: Option<BasicUserData>,
+    pub categories: Vec<CategoryData>,
     pub upload_status: String,
-    #[serde(rename(serialize = "createdAt"))]
     pub created_at: i64,
-    #[serde(rename(serialize = "isLiked"))]
     pub is_liked: bool,
 }
 
+impl FullMusicData {
+    pub fn new(music: catalog_grpc::FullMusicData, uploader: Option<BasicUserData>) -> Self {
+        FullMusicData {
+            id: music.id,
+            title: music.title,
+            description: music.description,
+            thumbnail_url: music.thumbnail_url,
+            duration_seconds: music.duration_seconds,
+            play_count: music.play_count,
+            like_count: music.like_count,
+            uploader,
+            categories: music
+                .categories
+                .into_iter()
+                .map(CategoryData::from)
+                .collect(),
+            upload_status: music.upload_status,
+            created_at: music.created_at,
+            is_liked: music.is_liked,
+        }
+    }
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct BasicMusicData {
+    pub id: i64,
+    pub title: String,
+    pub thumbnail_url: Option<String>,
+    pub duration_seconds: Option<i64>,
+    pub play_count: i64,
+    pub like_count: i64,
+    pub upload_status: String,
+    pub is_liked: bool,
+    pub uploader: Option<BasicUserData>,
+}
+
+impl BasicMusicData {
+    pub fn new(music: catalog_grpc::BasicMusicData, uploader: Option<BasicUserData>) -> Self {
+        BasicMusicData {
+            id: music.id,
+            title: music.title,
+            thumbnail_url: music.thumbnail_url,
+            duration_seconds: music.duration_seconds,
+            play_count: music.play_count,
+            like_count: music.like_count,
+            upload_status: music.upload_status,
+            is_liked: music.is_liked,
+            uploader,
+        }
+    }
+}
+
 #[derive(Serialize)]
-pub struct UserMusicPage {
-    #[serde(rename(serialize = "musicEntries"))]
-    pub music_entries: Vec<MusicEntry>,
-    #[serde(rename(serialize = "totalPages"))]
+#[serde(rename_all = "camelCase")]
+pub struct BasicMusicPage {
+    pub music: Vec<BasicMusicData>,
     pub total_pages: i64,
 }
 
 #[derive(Serialize)]
-pub struct MusicEntry {
-    pub id: i64,
-    pub title: String,
-    #[serde(rename(serialize = "thumbnailUrl"))]
-    pub thumbnail_url: Option<String>,
-    #[serde(rename(serialize = "durationSeconds"))]
-    pub duration_seconds: Option<i64>,
-    #[serde(rename(serialize = "playCount"))]
-    pub play_count: i64,
-    #[serde(rename(serialize = "likeCount"))]
-    pub like_count: i64,
-    #[serde(rename(serialize = "uploadStatus"))]
-    pub upload_status: String,
-    #[serde(rename(serialize = "isLiked"))]
+#[serde(rename_all = "camelCase")]
+pub struct MusicLikeData {
     pub is_liked: bool,
-    pub uploader: Option<handlers::user::dto::BasicProfileRes>,
 }
 
-#[derive(Serialize)]
-pub struct ShortMusicRes {
-    pub id: i64,
-    pub title: String,
+impl From<catalog_grpc::MusicLikeData> for MusicLikeData {
+    fn from(data: catalog_grpc::MusicLikeData) -> Self {
+        MusicLikeData {
+            is_liked: data.is_liked,
+        }
+    }
 }

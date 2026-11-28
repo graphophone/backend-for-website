@@ -1,8 +1,7 @@
 use crate::{
     clients::{
-        comments::{CommentsClient, comments_grpc},
-        music::{MusicClient, music_grpc::CheckUploaderReq},
-        playlists::{PlaylistsClient, playlists_grpc},
+        catalog::catalog_grpc, comments::CommentsClient, music::MusicClient,
+        playlists::PlaylistsClient, social::social_grpc,
     },
     handlers::error::HandlerError,
 };
@@ -21,10 +20,7 @@ pub async fn music_owner_middleware(
     next: Next,
 ) -> Result<Response, HandlerError> {
     match music_client
-        .check_uploader(CheckUploaderReq {
-            music_id,
-            uploader_id: user_id,
-        })
+        .check_owner(catalog_grpc::CheckMusicOwnerReq { music_id, user_id })
         .await
     {
         Ok(_) => Ok(next.run(req).await),
@@ -40,7 +36,7 @@ pub async fn comment_owner_middleware(
     next: Next,
 ) -> Result<Response, HandlerError> {
     match comments_client
-        .check_owner(comments_grpc::CheckOwnerReq {
+        .check_owner(social_grpc::CheckCommentOwnerReq {
             user_id,
             comment_id,
         })
@@ -59,9 +55,9 @@ pub async fn playlist_owner_middleware(
     next: Next,
 ) -> Result<Response, HandlerError> {
     match playlists_client
-        .check_uploader(playlists_grpc::CheckUploaderReq {
-            uploader_id: user_id,
+        .check_owner(catalog_grpc::CheckPlaylistOwnerReq {
             playlist_id,
+            user_id,
         })
         .await
     {

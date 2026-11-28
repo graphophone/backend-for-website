@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 use validator::Validate;
 
-use crate::handlers::{self, user::dto::BasicProfileRes};
+use crate::{
+    clients::catalog::catalog_grpc,
+    handlers::{music::dto::BasicMusicData, user::dto::BasicUserData},
+};
 
 #[derive(Deserialize, Validate)]
 pub struct CreatePlaylistReq {
@@ -10,51 +13,61 @@ pub struct CreatePlaylistReq {
 }
 
 #[derive(Deserialize, Validate)]
-pub struct EditPlaylistReq {
+#[serde(rename_all = "camelCase")]
+pub struct UpdatePlaylistReq {
     #[validate(length(min = 1, max = 24))]
-    #[serde(rename(deserialize = "newName"))]
     pub new_name: String,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TogglePlaylistMusicReq {
-    #[serde(rename(deserialize = "musicId"))]
     pub music_id: i64,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PaginationCursor {
-    #[serde(rename(deserialize = "lastId"))]
     pub last_id: Option<i64>,
 }
 
 #[derive(Serialize)]
-pub struct PlaylistEntry {
+#[serde(rename_all = "camelCase")]
+pub struct BasicPlaylistData {
     pub id: i64,
     pub name: String,
-    pub uploader: Option<BasicProfileRes>,
-    #[serde(rename(serialize = "thumbnailId"))]
-    pub thumbnail_id: Option<String>,
+    pub uploader: Option<BasicUserData>,
+    pub thumbnail_url: Option<String>,
+}
+
+impl BasicPlaylistData {
+    pub fn new(playlist: catalog_grpc::BasicPlaylistData, uploader: Option<BasicUserData>) -> Self {
+        BasicPlaylistData {
+            id: playlist.id,
+            name: playlist.name,
+            uploader,
+            thumbnail_url: playlist.thumbnail_url,
+        }
+    }
 }
 
 #[derive(Serialize)]
-pub struct PlaylistMusicEntry {
-    #[serde(rename(serialize = "playlistMusicId"))]
-    pub playlist_music_id: i64,
-    #[serde(rename(serialize = "musicId"))]
-    pub music_id: i64,
-    pub title: String,
-    #[serde(rename(serialize = "thumbnailUrl"))]
-    pub thumbnail_url: Option<String>,
-    #[serde(rename(serialize = "durationSeconds"))]
-    pub duration_seconds: Option<i64>,
-    #[serde(rename(serialize = "playCount"))]
-    pub play_count: i64,
-    #[serde(rename(serialize = "likeCount"))]
-    pub like_count: i64,
-    #[serde(rename(serialize = "uploadStatus"))]
-    pub upload_status: String,
-    #[serde(rename(serialize = "isLiked"))]
-    pub is_liked: bool,
-    pub uploader: Option<handlers::user::dto::BasicProfileRes>,
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistMusicPage {
+    pub music: Vec<BasicMusicData>,
+    pub last_id: Option<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistMembershipData {
+    pub is_added: bool,
+}
+
+impl From<catalog_grpc::PlaylistMembershipData> for PlaylistMembershipData {
+    fn from(data: catalog_grpc::PlaylistMembershipData) -> Self {
+        PlaylistMembershipData {
+            is_added: data.is_added,
+        }
+    }
 }

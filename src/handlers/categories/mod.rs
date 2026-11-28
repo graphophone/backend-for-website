@@ -6,44 +6,41 @@ use axum::{
 };
 
 use crate::{
-    clients::categories::{CategoriesClient, categories_grpc},
+    clients::{catalog::catalog_grpc, categories::CategoriesClient},
     handlers::{
         categories::dto::{CategoryData, SearchQuery},
         error::HandlerError,
     },
 };
 
-mod dto;
+pub mod dto;
 
-async fn search_categories(
-    query: Query<SearchQuery>,
+async fn get_categories(
+    Query(query): Query<SearchQuery>,
     State(mut categories_client): State<CategoriesClient>,
 ) -> Result<Response, HandlerError> {
-    let search_token = query.0.search_token;
-
-    let req = categories_grpc::GetCategoriesReq {
-        search_token,
+    let req = catalog_grpc::GetCategoriesReq {
+        search_token: query.search_token,
         page_number: 1,
         page_size: 5,
     };
 
-    let res = match categories_client.get_categories(req).await {
+    let categories = match categories_client.get_categories(req).await {
         Ok(v) => v.into_inner().categories,
         Err(_) => return Err(HandlerError::NotFound),
     };
 
-    let categories = res
-        .into_iter()
-        .map(|c| CategoryData {
-            id: c.id,
-            name: c.name,
-        })
-        .collect::<Vec<CategoryData>>();
-    Ok(Json(categories).into_response())
+    Ok(Json(
+        categories
+            .into_iter()
+            .map(CategoryData::from)
+            .collect::<Vec<CategoryData>>(),
+    )
+    .into_response())
 }
 
 pub fn create_categories_router(categories_client: CategoriesClient) -> Router {
     Router::new()
-        .route("/", get(search_categories))
+        .route("/", get(get_categories))
         .with_state(categories_client)
 }

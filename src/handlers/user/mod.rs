@@ -3,17 +3,15 @@ use std::collections::HashMap;
 use crate::{
     clients::{
         auth::AuthClient,
-        follows::{
-            FollowsClient,
-            follows_grpc::{self, FollowEntry},
-        },
+        follows::FollowsClient,
         identity::{IdentityClient, identity_grpc},
+        social::social_grpc,
     },
     handlers::{
         error::HandlerError,
         user::dto::{
-            BasicProfileRes, EditProfileReq, FollowsCount, FollowsPageQuery, FollowsPageRes,
-            ImageTypeQuery, MyProfileRes, ProfileRes,
+            BasicUserData, FollowData, FollowsCountData, FollowsPage, FollowsPageQuery,
+            FullUserData, ImageTypeQuery, UpdatePasswordReq, UpdateUserReq, UserFollowData,
         },
     },
     middleware::auth::{auth_middleware, get_user_id_from_cookies},
@@ -39,141 +37,123 @@ struct UserState {
     pub follows_client: FollowsClient,
 }
 
+pub async fn get_basic_users(
+    mut identity_client: IdentityClient,
+    user_ids: Vec<i64>,
+) -> Result<HashMap<i64, BasicUserData>, tonic::Status> {
+    let req = identity_grpc::UserIds { user_ids };
+
+    let users = identity_client
+        .get_basic_users(req)
+        .await?
+        .into_inner()
+        .users
+        .into_iter()
+        .map(|v| (v.user_id, BasicUserData::from(v)))
+        .collect();
+
+    Ok(users)
+}
+
 #[axum::debug_handler]
 async fn get_user_follows_count(
     Path(user_id): Path<i64>,
     State(state): State<UserState>,
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
-    let follower_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
     let mut follows_client = state.follows_client;
 
-    let req = follows_grpc::GetFollowsCountReq {
+    let req = social_grpc::GetFollowsCountReq {
         user_id,
-        follower_id,
+        requester_id,
     };
 
-    let res = follows_client
+    let follows_count = follows_client
         .get_follows_count(req)
         .await
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 
-    Ok(Json(FollowsCount {
-        followers_count: res.followers_count,
-        followings_count: res.followings_count,
-        is_followed: res.is_followed,
-    })
-    .into_response())
+    Ok(Json(FollowsCountData::from(follows_count)).into_response())
 }
 
 #[axum::debug_handler]
-async fn get_user_profile(
+async fn get_user(
     Path(user_id): Path<i64>,
     State(state): State<UserState>,
 ) -> Result<Response, HandlerError> {
     let mut identity_client = state.identity_client;
 
-    let req = identity_grpc::FullProfileReq {
+    let req = identity_grpc::GetFullUserReq {
         user_id,
         with_email: false,
     };
-    let profile = match identity_client.get_full_profile(req).await {
-        Ok(res) => res.into_inner(),
-        Err(_) => return Err(HandlerError::NotFound),
-    };
+    let user = identity_client
+        .get_full_user(req)
+        .await
+        .map_err(|_| HandlerError::NotFound)?
+        .into_inner();
 
-    let profile = ProfileRes {
-        user_id,
-        username: profile.username,
-        avatar_url: profile.avatar_id,
-        banner_url: profile.banner_id,
-        first_name: profile.first_name,
-        last_name: profile.last_name,
-        bio: profile.bio,
-        country: profile.country,
-        city: profile.city,
-        email: profile.email,
-    };
-
-    Ok(Json(profile).into_response())
+    Ok(Json(FullUserData::from(user)).into_response())
 }
 
 #[axum::debug_handler]
-async fn get_my_profile(
+async fn get_me(
     State(state): State<UserState>,
     Extension(user_id): Extension<i64>,
 ) -> Result<Response, HandlerError> {
     let mut identity_client = state.identity_client;
 
     let req = identity_grpc::UserId { user_id };
-    match identity_client.get_basic_profile(req).await {
-        Ok(res) => {
-            let res = res.into_inner();
+    let user = identity_client
+        .get_basic_user(req)
+        .await
+        .map_err(|_| HandlerError::NotFound)?
+        .into_inner();
 
-            Ok(Json(MyProfileRes {
-                user_id: res.user_id,
-                username: res.username,
-                avatar_url: res.avatar_id,
-            })
-            .into_response())
-        }
-        Err(_) => Err(HandlerError::NotFound),
-    }
+    Ok(Json(BasicUserData::from(user)).into_response())
 }
 
 #[axum::debug_handler]
-async fn get_my_full_profile(
+async fn get_my_full_user(
     State(state): State<UserState>,
     Extension(user_id): Extension<i64>,
 ) -> Result<Response, HandlerError> {
     let mut identity_client = state.identity_client;
 
-    let req = identity_grpc::FullProfileReq {
+    let req = identity_grpc::GetFullUserReq {
         user_id,
         with_email: true,
     };
-    match identity_client.get_full_profile(req).await {
-        Ok(res) => {
-            let res = res.into_inner();
+    let user = identity_client
+        .get_full_user(req)
+        .await
+        .map_err(|_| HandlerError::NotFound)?
+        .into_inner();
 
-            Ok(Json(ProfileRes {
-                user_id: res.user_id,
-                username: res.username,
-                email: res.email,
-                avatar_url: res.avatar_id,
-                banner_url: res.banner_id,
-                first_name: res.first_name,
-                last_name: res.last_name,
-                bio: res.bio,
-                country: res.country,
-                city: res.city,
-            })
-            .into_response())
-        }
-        Err(_) => Err(HandlerError::NotFound),
-    }
+    Ok(Json(FullUserData::from(user)).into_response())
 }
 
 #[axum::debug_handler]
-async fn update_my_profile(
+async fn update_me(
     State(state): State<UserState>,
     Extension(user_id): Extension<i64>,
-    Json(req): Json<EditProfileReq>,
+    Json(body): Json<UpdateUserReq>,
 ) -> Result<Response, HandlerError> {
     let mut identity_client = state.identity_client;
 
-    let req = identity_grpc::UpdateProfileReq {
+    let req = identity_grpc::UpdateUserReq {
         user_id,
-        username: req.username,
-        email: req.email,
-        first_name: req.first_name,
-        last_name: req.last_name,
-        bio: req.bio,
-        country: req.country,
-        city: req.city,
+        username: body.username,
+        email: body.email,
+        first_name: body.first_name,
+        last_name: body.last_name,
+        bio: body.bio,
+        country: body.country,
+        city: body.city,
     };
-    match identity_client.update_profile(req).await {
+    match identity_client.update_user(req).await {
         Ok(_) => Ok(StatusCode::OK.into_response()),
         Err(e) => {
             if e.code().eq(&Code::AlreadyExists) {
@@ -189,19 +169,19 @@ async fn update_my_profile(
 async fn request_upload_image(
     State(state): State<UserState>,
     Extension(user_id): Extension<i64>,
-    Json(req): Json<dto::UploadImageReq>,
+    Json(body): Json<dto::UploadImageReq>,
 ) -> Result<Response, HandlerError> {
     let mut identity_client = state.identity_client;
 
     let req = identity_grpc::UploadImageReq {
         user_id,
-        mime_type: req.mime_type,
+        mime_type: body.mime_type,
     };
     match identity_client.request_upload_image(req).await {
         Ok(res) => {
             let res = res.into_inner();
 
-            Ok(Json(dto::UploadImageRes {
+            Ok(Json(dto::UploadImageData {
                 upload_url: res.upload_url,
                 image_id: res.image_id,
             })
@@ -222,13 +202,13 @@ async fn notify_upload_image(
     State(state): State<UserState>,
     Extension(user_id): Extension<i64>,
     Query(query): Query<ImageTypeQuery>,
-    Json(req): Json<dto::NotifyUploadImageReq>,
+    Json(body): Json<dto::NotifyUploadImageReq>,
 ) -> Result<Response, HandlerError> {
     let mut identity_client = state.identity_client;
 
     let req = identity_grpc::NotifyUploadImageReq {
         user_id,
-        image_id: req.image_id,
+        image_id: body.image_id,
     };
     let res = match query.image_type.as_ref() {
         "avatar" => identity_client.notify_upload_avatar(req).await,
@@ -275,60 +255,42 @@ async fn remove_image(
 }
 
 #[axum::debug_handler]
-async fn follow_user(
+async fn toggle_follow(
     State(state): State<UserState>,
     Extension(follower_id): Extension<i64>,
     Path(followee_id): Path<i64>,
 ) -> Result<Response, HandlerError> {
-    let req = follows_grpc::ToggleFollowReq {
+    let req = social_grpc::ToggleFollowReq {
         followee_id,
         follower_id,
     };
     let mut follows_client = state.follows_client;
 
     match follows_client.toggle_follow(req).await {
-        Ok(_) => Ok(StatusCode::OK.into_response()),
+        Ok(v) => Ok(Json(UserFollowData::from(v.into_inner())).into_response()),
         Err(_) => Err(HandlerError::InternalError),
     }
 }
 
-async fn follows_to_profiles(
-    follows: Vec<FollowEntry>,
-    mut identity_client: IdentityClient,
-) -> anyhow::Result<Vec<BasicProfileRes>> {
+async fn to_follows_data(
+    follows: Vec<social_grpc::FollowData>,
+    identity_client: IdentityClient,
+) -> Result<Vec<FollowData>, tonic::Status> {
     let user_ids = follows.iter().map(|v| v.user_id).collect();
-    let req = identity_grpc::UserIds { user_ids };
+    let mut users = get_basic_users(identity_client, user_ids).await?;
 
-    let mut profiles: HashMap<_, _> = identity_client
-        .get_profiles(req)
-        .await?
-        .into_inner()
-        .profiles
-        .into_iter()
-        .map(|v| (v.user_id, v))
-        .collect();
-
-    let profiles = follows
+    let follows = follows
         .into_iter()
         .filter_map(|f| {
-            let profile = match profiles.remove(&f.user_id) {
-                Some(v) => v,
-                None => return None,
-            };
-            Some(BasicProfileRes {
-                user_id: profile.user_id,
-                username: profile.username,
-                avatar_url: profile.avatar_id,
-                follows_count: f.follows_count.map(|v| dto::FollowsCount {
-                    followers_count: v.followers_count,
-                    followings_count: v.followings_count,
-                    is_followed: v.is_followed,
-                }),
+            let user = users.remove(&f.user_id)?;
+            Some(FollowData {
+                user,
+                follows_count: f.follows_count.map(FollowsCountData::from),
             })
         })
         .collect();
 
-    Ok(profiles)
+    Ok(follows)
 }
 
 #[axum::debug_handler]
@@ -341,25 +303,25 @@ async fn get_user_followings(
     let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
     let mut follows_client = state.follows_client;
 
-    let req = follows_grpc::GetFollowsReq {
+    let req = social_grpc::GetFollowsReq {
         user_id,
         page_number: query.page_number,
         requester_id,
     };
 
-    let follows = follows_client
+    let follows_page = follows_client
         .get_followings(req)
         .await
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 
-    let profiles = follows_to_profiles(follows.follows, state.identity_client)
+    let follows = to_follows_data(follows_page.follows, state.identity_client)
         .await
         .map_err(|_| HandlerError::InternalError)?;
 
-    Ok(Json(FollowsPageRes {
-        total_pages: follows.total_pages,
-        profiles,
+    Ok(Json(FollowsPage {
+        total_pages: follows_page.total_pages,
+        follows,
     })
     .into_response())
 }
@@ -374,25 +336,25 @@ async fn get_user_followers(
     let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
     let mut follows_client = state.follows_client;
 
-    let req = follows_grpc::GetFollowsReq {
+    let req = social_grpc::GetFollowsReq {
         user_id,
         page_number: query.page_number,
         requester_id,
     };
 
-    let follows = follows_client
+    let follows_page = follows_client
         .get_followers(req)
         .await
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 
-    let profiles = follows_to_profiles(follows.follows, state.identity_client)
+    let follows = to_follows_data(follows_page.follows, state.identity_client)
         .await
         .map_err(|_| HandlerError::InternalError)?;
 
-    Ok(Json(FollowsPageRes {
-        total_pages: follows.total_pages,
-        profiles,
+    Ok(Json(FollowsPage {
+        total_pages: follows_page.total_pages,
+        follows,
     })
     .into_response())
 }
@@ -414,10 +376,10 @@ async fn delete_me(
 }
 
 #[axum::debug_handler]
-async fn change_password(
+async fn update_password(
     State(state): State<UserState>,
     Extension(user_id): Extension<i64>,
-    Json(body): Json<dto::ChangePasswordReq>,
+    Json(body): Json<UpdatePasswordReq>,
 ) -> Result<Response, HandlerError> {
     let mut identity_client = state.identity_client;
 
@@ -441,9 +403,7 @@ async fn change_password(
         new_password: body.new_password,
     };
 
-    let res = identity_client.update_password(req).await;
-
-    if let Err(e) = res {
+    if let Err(e) = identity_client.update_password(req).await {
         if e.code() == Code::InvalidArgument {
             return Err(HandlerError::BadRequest(
                 "failed to handle password".to_string(),
@@ -462,21 +422,21 @@ pub fn create_user_router(
     follows_client: FollowsClient,
 ) -> Router {
     Router::new()
-        .route("/{user_id}", get(get_user_profile))
+        .route("/{user_id}", get(get_user))
         .route("/{user_id}/followings", get(get_user_followings))
         .route("/{user_id}/followers", get(get_user_followers))
         .route("/{user_id}/follows-count", get(get_user_follows_count))
         .merge(
             Router::new()
-                .route("/me", get(get_my_profile))
+                .route("/me", get(get_me))
+                .route("/me", put(update_me))
                 .route("/me", delete(delete_me))
-                .route("/change-password", patch(change_password))
-                .route("/full-profile", get(get_my_full_profile))
-                .route("/update-profile", put(update_my_profile))
+                .route("/me/full", get(get_my_full_user))
+                .route("/me/password", put(update_password))
                 .route("/request-upload-image", patch(request_upload_image))
                 .route("/notify-upload-image", patch(notify_upload_image))
                 .route("/remove-image", delete(remove_image))
-                .route("/{user_id}/follow", patch(follow_user))
+                .route("/{user_id}/follow", patch(toggle_follow))
                 .layer(from_fn_with_state(auth_client.clone(), auth_middleware)),
         )
         .with_state(UserState {

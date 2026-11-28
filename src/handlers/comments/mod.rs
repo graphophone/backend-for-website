@@ -12,16 +12,17 @@ use axum_cookie::{CookieLayer, CookieManager};
 
 use crate::{
     clients::{
-        auth::AuthClient,
-        comments::{CommentsClient, comments_grpc},
-        identity::{IdentityClient, identity_grpc},
-        music::{MusicClient, music_grpc},
+        auth::AuthClient, catalog::catalog_grpc, comments::CommentsClient,
+        identity::IdentityClient, music::MusicClient, social::social_grpc,
     },
     handlers::{
-        comments::dto::{AddCommentReq, CommentsPageQuery, UpdateCommentReq},
+        comments::dto::{
+            CommentData, CommentLikeData, CommentsPage, CommentsPageQuery, CreateCommentReq,
+            UpdateCommentReq,
+        },
         error::HandlerError,
-        music::dto::ShortMusicRes,
-        user::dto::MyProfileRes,
+        music::dto::BasicMusicData,
+        user::get_basic_users,
     },
     middleware::{
         auth::{auth_middleware, get_user_id_from_cookies},
@@ -40,37 +41,36 @@ struct CommentsState {
 }
 
 #[axum::debug_handler]
-async fn add_comment(
+async fn create_comment(
     State(state): State<CommentsState>,
     Extension(user_id): Extension<i64>,
-    Json(req): Json<AddCommentReq>,
+    Json(body): Json<CreateCommentReq>,
 ) -> Result<Response, HandlerError> {
-    let req = comments_grpc::AddCommentReq {
-        music_id: req.music_id,
+    let req = social_grpc::CreateCommentReq {
+        music_id: body.music_id,
         user_id,
-        content: req.content,
+        content: body.content,
     };
     let mut comments_client = state.comments_client;
 
     comments_client
-        .add_comment(req)
+        .create_comment(req)
         .await
-        .map_err(|_| HandlerError::InternalError)?
-        .into_inner();
+        .map_err(|_| HandlerError::InternalError)?;
 
     Ok(StatusCode::OK.into_response())
 }
 
 #[axum::debug_handler]
-async fn remove_comment(
+async fn delete_comment(
     State(state): State<CommentsState>,
     Path(comment_id): Path<i64>,
 ) -> Result<Response, HandlerError> {
-    let req = comments_grpc::RemoveCommentReq { comment_id };
+    let req = social_grpc::CommentId { comment_id };
     let mut comments_client = state.comments_client;
 
     comments_client
-        .remove_comment(req)
+        .delete_comment(req)
         .await
         .map_err(|_| HandlerError::InternalError)?;
 
@@ -81,11 +81,11 @@ async fn remove_comment(
 async fn update_comment(
     State(state): State<CommentsState>,
     Path(comment_id): Path<i64>,
-    Json(req): Json<UpdateCommentReq>,
+    Json(body): Json<UpdateCommentReq>,
 ) -> Result<Response, HandlerError> {
-    let req = comments_grpc::UpdateCommentReq {
+    let req = social_grpc::UpdateCommentReq {
         comment_id,
-        new_content: req.new_content,
+        new_content: body.new_content,
     };
     let mut comments_client = state.comments_client;
 
@@ -98,23 +98,24 @@ async fn update_comment(
 }
 
 #[axum::debug_handler]
-async fn toggle_like(
+async fn toggle_comment_like(
     State(state): State<CommentsState>,
     Extension(user_id): Extension<i64>,
     Path(comment_id): Path<i64>,
 ) -> Result<Response, HandlerError> {
-    let req = comments_grpc::ToggleLikeReq {
+    let req = social_grpc::ToggleCommentLikeReq {
         comment_id,
         user_id,
     };
     let mut comments_client = state.comments_client;
 
-    comments_client
-        .toggle_like(req)
+    let comment_like = comments_client
+        .toggle_comment_like(req)
         .await
-        .map_err(|_| HandlerError::InternalError)?;
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner();
 
-    Ok(StatusCode::OK.into_response())
+    Ok(Json(CommentLikeData::from(comment_like)).into_response())
 }
 
 #[axum::debug_handler]
@@ -126,9 +127,8 @@ async fn get_music_comments(
 ) -> Result<Response, HandlerError> {
     let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
     let mut comments_client = state.comments_client;
-    let mut identity_client = state.identity_client;
 
-    let req = comments_grpc::GetMusicCommentsReq {
+    let req = social_grpc::GetMusicCommentsReq {
         music_id,
         page_number: query.page_number,
         requester_id,
@@ -145,43 +145,20 @@ async fn get_music_comments(
         .iter()
         .map(|v| v.commenter_id)
         .collect();
-    let req = identity_grpc::UserIds { user_ids };
-
-    let mut profiles: Option<HashMap<_, _>> = match identity_client.get_profiles(req).await {
-        Ok(v) => Some(
-            v.into_inner()
-                .profiles
-                .into_iter()
-                .map(|v| (v.user_id, v))
-                .collect(),
-        ),
-        Err(_) => None,
-    };
+    let users = get_basic_users(state.identity_client, user_ids).await.ok();
 
     let comments = comments_page
         .comments
         .into_iter()
         .map(|v| {
-            let profile = match &mut profiles {
-                Some(prof) => prof.get(&v.commenter_id).map(|p| MyProfileRes {
-                    user_id: p.user_id,
-                    username: p.username.clone(),
-                    avatar_url: p.avatar_id.clone(),
-                }),
-                None => None,
-            };
-            dto::MusicCommentEntry {
-                comment_id: v.comment_id,
-                profile: profile,
-                content: v.content,
-                created_at: v.created_at,
-                likes_count: v.likes_count,
-                is_liked: v.is_liked,
-            }
+            let commenter = users
+                .as_ref()
+                .and_then(|users| users.get(&v.commenter_id).cloned());
+            CommentData::new(v, commenter, None)
         })
         .collect();
 
-    Ok(Json(dto::MusicCommentsPage {
+    Ok(Json(CommentsPage {
         total_pages: comments_page.total_pages,
         comments,
     })
@@ -199,7 +176,7 @@ async fn get_user_comments(
     let mut comments_client = state.comments_client;
     let mut music_client = state.music_client;
 
-    let req = comments_grpc::GetUserCommentsReq {
+    let req = social_grpc::GetUserCommentsReq {
         user_id,
         page_number: query.page_number,
         requester_id,
@@ -212,15 +189,18 @@ async fn get_user_comments(
         .into_inner();
 
     let music_ids = comments_page.comments.iter().map(|v| v.music_id).collect();
-    let req = music_grpc::MusicIds { music_ids };
+    let req = catalog_grpc::GetBasicMusicReq {
+        music_ids,
+        requester_id,
+    };
 
-    let mut music_map: Option<HashMap<_, _>> = match music_client.get_music_by_ids(req).await {
+    let music = match music_client.get_basic_music(req).await {
         Ok(v) => Some(
             v.into_inner()
-                .music_entries
+                .music
                 .into_iter()
-                .map(|v| (v.id, v))
-                .collect(),
+                .map(|v| (v.id, BasicMusicData::new(v, None)))
+                .collect::<HashMap<_, _>>(),
         ),
         Err(_) => None,
     };
@@ -229,25 +209,14 @@ async fn get_user_comments(
         .comments
         .into_iter()
         .map(|v| {
-            let music = match &mut music_map {
-                Some(mus) => mus.get(&v.music_id).map(|m| ShortMusicRes {
-                    id: m.id,
-                    title: m.title.clone(),
-                }),
-                None => None,
-            };
-            dto::UserCommentEntry {
-                comment_id: v.comment_id,
-                music,
-                content: v.content,
-                created_at: v.created_at,
-                likes_count: v.likes_count,
-                is_liked: v.is_liked,
-            }
+            let music = music
+                .as_ref()
+                .and_then(|music| music.get(&v.music_id).cloned());
+            CommentData::new(v, None, music)
         })
         .collect();
 
-    Ok(Json(dto::UserCommentsPage {
+    Ok(Json(CommentsPage {
         total_pages: comments_page.total_pages,
         comments,
     })
@@ -265,11 +234,11 @@ pub fn create_comments_router(
         .route("/user/{user_id}", get(get_user_comments))
         .merge(
             Router::new()
-                .route("/", post(add_comment))
-                .route("/{comment_id}/like", patch(toggle_like))
+                .route("/", post(create_comment))
+                .route("/{comment_id}/like", patch(toggle_comment_like))
                 .merge(
                     Router::new()
-                        .route("/{comment_id}", delete(remove_comment))
+                        .route("/{comment_id}", delete(delete_comment))
                         .route("/{comment_id}", patch(update_comment))
                         .layer(from_fn_with_state(
                             comments_client.clone(),

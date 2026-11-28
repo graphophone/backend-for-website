@@ -1,11 +1,23 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tonic_prost_build::compile_protos("proto/auth.proto")?;
-    tonic_prost_build::compile_protos("proto/identity.proto")?;
-    tonic_prost_build::compile_protos("proto/categories.proto")?;
-    tonic_prost_build::compile_protos("proto/music.proto")?;
-    tonic_prost_build::compile_protos("proto/likes.proto")?;
-    tonic_prost_build::compile_protos("proto/follows.proto")?;
-    tonic_prost_build::compile_protos("proto/comments.proto")?;
-    tonic_prost_build::compile_protos("proto/playlists.proto")?;
+    tonic_prost_build::compile_protos("proto/auth/auth.proto")?;
+    tonic_prost_build::compile_protos("proto/identity/identity.proto")?;
+    tonic_prost_build::configure().compile_protos(
+        &[
+            "proto/catalog/catalog_types.proto",
+            "proto/catalog/music.proto",
+            "proto/catalog/categories.proto",
+            "proto/catalog/likes.proto",
+            "proto/catalog/playlists.proto",
+        ],
+        &["proto/catalog"],
+    )?;
+    tonic_prost_build::configure().compile_protos(
+        &[
+            "proto/social/social_types.proto",
+            "proto/social/follows.proto",
+            "proto/social/comments.proto",
+        ],
+        &["proto/social"],
+    )?;
     Ok(())
 }

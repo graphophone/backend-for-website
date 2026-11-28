@@ -8,7 +8,7 @@ use crate::{
     },
     handlers::{
         auth::create_auth_router, categories::create_categories_router,
-        comments::create_comments_router, likes::create_likes_router, music::create_music_router,
+        comments::create_comments_router, music::create_music_router,
         playlists::create_playlists_router, user::create_user_router,
     },
 };
@@ -54,7 +54,7 @@ pub async fn run(conf: config::Config) -> Result<()> {
             ),
         )
         .nest(
-            "/user",
+            "/users",
             create_user_router(
                 auth_client.clone(),
                 identity_client.clone(),
@@ -66,14 +66,10 @@ pub async fn run(conf: config::Config) -> Result<()> {
             "/music",
             create_music_router(
                 music_client.clone(),
+                likes_client,
                 identity_client.clone(),
                 auth_client.clone(),
-                follows_client.clone(),
             ),
-        )
-        .nest(
-            "/likes",
-            create_likes_router(likes_client, auth_client.clone()),
         )
         .nest(
             "/comments",
