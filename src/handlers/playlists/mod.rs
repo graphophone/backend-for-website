@@ -22,10 +22,9 @@ use crate::{
     },
     handlers::{
         error::HandlerError,
-        music::dto::MusicEntry,
         playlists::dto::{
             CreatePlaylistReq, EditPlaylistReq, PaginationCursor, PlaylistEntry,
-            TogglePlaylistMusicReq,
+            PlaylistMusicEntry, TogglePlaylistMusicReq,
         },
         user::dto::BasicProfileRes,
     },
@@ -60,12 +59,14 @@ async fn create_playlist(
         uploader_id,
     };
 
-    playlists_client
+    let id = playlists_client
         .create_playlist(req)
         .await
-        .map_err(|_| HandlerError::InternalError)?;
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner()
+        .playlist_id;
 
-    Ok(StatusCode::OK.into_response())
+    Ok(Json(id).into_response())
 }
 
 #[axum::debug_handler]
@@ -247,8 +248,9 @@ async fn get_playlist_music(
                         })
                     })
                     .unwrap_or(None);
-                MusicEntry {
-                    id: music.id,
+                PlaylistMusicEntry {
+                    playlist_music_id: music.playlist_music_id,
+                    music_id: music.music_id,
                     title: music.title,
                     thumbnail_url: music.thumbnail_id,
                     duration_seconds: music.duration_seconds,
@@ -259,8 +261,48 @@ async fn get_playlist_music(
                     uploader,
                 }
             })
-            .collect::<Vec<MusicEntry>>(),
+            .collect::<Vec<PlaylistMusicEntry>>(),
     )
+    .into_response())
+}
+
+#[axum::debug_handler]
+async fn get_playlist(
+    State(state): State<PlaylistsState>,
+    Path(playlist_id): Path<i64>,
+) -> Result<Response, HandlerError> {
+    let mut playlists_client = state.playlists_client;
+    let mut identity_client = state.identity_client;
+
+    let playlist = playlists_client
+        .get_playlist(playlists_grpc::PlaylistId { playlist_id })
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner();
+
+    let uploader = identity_client
+        .get_basic_profile(identity_grpc::UserId {
+            user_id: playlist.uploader_id,
+        })
+        .await
+        .map(|v| {
+            let profile = v.into_inner();
+
+            Some(BasicProfileRes {
+                user_id: profile.user_id,
+                username: profile.username,
+                avatar_url: profile.avatar_id,
+                follows_count: None,
+            })
+        })
+        .unwrap_or(None);
+
+    Ok(Json(PlaylistEntry {
+        id: playlist.id,
+        name: playlist.name,
+        uploader: uploader,
+        thumbnail_id: playlist.thumbnail_id,
+    })
     .into_response())
 }
 
@@ -271,7 +313,8 @@ pub fn create_playlists_router(
 ) -> Router {
     Router::new()
         .route("/user-playlists/{user_id}", get(get_playlists_for_user))
-        .route("/{playlist_id}", get(get_playlist_music))
+        .route("/{playlist_id}/music", get(get_playlist_music))
+        .route("/{playlist_id}", get(get_playlist))
         .merge(
             Router::new()
                 .merge(Router::new().route("/create", post(create_playlist)))
@@ -283,9 +326,9 @@ pub fn create_playlists_router(
                         .layer(from_fn_with_state(
                             playlists_client.clone(),
                             playlist_owner_middleware,
-                        ))
-                        .layer(from_fn_with_state(auth_client.clone(), auth_middleware)),
-                ),
+                        )),
+                )
+                .layer(from_fn_with_state(auth_client.clone(), auth_middleware)),
         )
         .with_state(PlaylistsState {
             playlists_client,

@@ -40,7 +40,7 @@ pub async fn run(conf: config::Config) -> Result<()> {
     let likes_client = LikesClient::build(conf.services.music_catalog.clone()).await?;
     let follows_client = FollowsClient::build(conf.services.social.clone()).await?;
     let comments_client = CommentsClient::build(conf.services.social.clone()).await?;
-    let playlists_client = PlaylistsClient::build(conf.services.social.clone()).await?;
+    let playlists_client = PlaylistsClient::build(conf.services.music_catalog.clone()).await?;
 
     let auth_conf = Arc::new(conf.auth);
 
