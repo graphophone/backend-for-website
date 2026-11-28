@@ -21,7 +21,7 @@ impl Config {
 pub struct ServicesConfig {
     pub identity: String,
     pub auth: String,
-    pub music_catalog: String,
+    pub catalog: String,
     pub social: String,
 }
 

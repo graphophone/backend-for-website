@@ -4,7 +4,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tonic_prost_build::configure().compile_protos(
         &[
             "proto/catalog/catalog_types.proto",
-            "proto/catalog/music.proto",
+            "proto/catalog/tracks.proto",
             "proto/catalog/categories.proto",
             "proto/catalog/likes.proto",
             "proto/catalog/playlists.proto",

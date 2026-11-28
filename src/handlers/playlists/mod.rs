@@ -18,11 +18,11 @@ use crate::{
     },
     handlers::{
         error::HandlerError,
-        music::dto::BasicMusicData,
         playlists::dto::{
             BasicPlaylistData, CreatePlaylistReq, PaginationCursor, PlaylistMembershipData,
-            PlaylistMusicPage, TogglePlaylistMusicReq, UpdatePlaylistReq,
+            PlaylistTrackPage, TogglePlaylistTrackReq, UpdatePlaylistReq,
         },
+        tracks::dto::BasicTrackData,
         user::{dto::BasicUserData, get_basic_users},
     },
     middleware::{
@@ -106,19 +106,19 @@ async fn update_playlist(
 }
 
 #[axum::debug_handler]
-async fn toggle_playlist_music(
+async fn toggle_playlist_track(
     State(state): State<PlaylistsState>,
     Path(playlist_id): Path<i64>,
-    Json(body): Json<TogglePlaylistMusicReq>,
+    Json(body): Json<TogglePlaylistTrackReq>,
 ) -> Result<Response, HandlerError> {
     let mut playlists_client = state.playlists_client;
-    let req = catalog_grpc::TogglePlaylistMusicReq {
+    let req = catalog_grpc::TogglePlaylistTrackReq {
         playlist_id,
-        music_id: body.music_id,
+        track_id: body.track_id,
     };
 
     let membership = playlists_client
-        .toggle_playlist_music(req)
+        .toggle_playlist_track(req)
         .await
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
@@ -164,7 +164,7 @@ async fn get_user_playlists(
 }
 
 #[axum::debug_handler]
-async fn get_playlist_music(
+async fn get_playlist_tracks(
     State(state): State<PlaylistsState>,
     Path(playlist_id): Path<i64>,
     Query(query): Query<PaginationCursor>,
@@ -174,35 +174,35 @@ async fn get_playlist_music(
     let mut playlists_client = state.playlists_client;
     let requester_id = get_user_id_from_cookies(auth_client, cookies).await;
 
-    let req = catalog_grpc::GetPlaylistMusicReq {
+    let req = catalog_grpc::GetPlaylistTracksReq {
         playlist_id,
         last_id: query.last_id,
         requester_id,
     };
 
-    let music_page = playlists_client
-        .get_playlist_music(req)
+    let track_page = playlists_client
+        .get_playlist_tracks(req)
         .await
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 
-    let user_ids = music_page.music.iter().map(|v| v.uploader_id).collect();
+    let user_ids = track_page.tracks.iter().map(|v| v.uploader_id).collect();
     let users = get_basic_users(state.identity_client, user_ids).await.ok();
 
-    let music = music_page
-        .music
+    let tracks = track_page
+        .tracks
         .into_iter()
         .map(|v| {
             let uploader = users
                 .as_ref()
                 .and_then(|users| users.get(&v.uploader_id).cloned());
-            BasicMusicData::new(v, uploader)
+            BasicTrackData::new(v, uploader)
         })
         .collect();
 
-    Ok(Json(PlaylistMusicPage {
-        music,
-        last_id: music_page.last_id,
+    Ok(Json(PlaylistTrackPage {
+        tracks,
+        last_id: track_page.last_id,
     })
     .into_response())
 }
@@ -239,7 +239,7 @@ pub fn create_playlists_router(
 ) -> Router {
     Router::new()
         .route("/user/{user_id}", get(get_user_playlists))
-        .route("/{playlist_id}/music", get(get_playlist_music))
+        .route("/{playlist_id}/tracks", get(get_playlist_tracks))
         .route("/{playlist_id}", get(get_playlist))
         .merge(
             Router::new()
@@ -248,7 +248,7 @@ pub fn create_playlists_router(
                     Router::new()
                         .route("/{playlist_id}", delete(delete_playlist))
                         .route("/{playlist_id}", patch(update_playlist))
-                        .route("/{playlist_id}/music", patch(toggle_playlist_music))
+                        .route("/{playlist_id}/tracks", patch(toggle_playlist_track))
                         .layer(from_fn_with_state(
                             playlists_client.clone(),
                             playlist_owner_middleware,

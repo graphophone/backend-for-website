@@ -1,7 +1,7 @@
 use crate::{
     clients::{
-        catalog::catalog_grpc, comments::CommentsClient, music::MusicClient,
-        playlists::PlaylistsClient, social::social_grpc,
+        catalog::catalog_grpc, comments::CommentsClient, playlists::PlaylistsClient,
+        social::social_grpc, tracks::TracksClient,
     },
     handlers::error::HandlerError,
 };
@@ -12,15 +12,15 @@ use axum::{
     response::Response,
 };
 
-pub async fn music_owner_middleware(
+pub async fn track_owner_middleware(
     Extension(user_id): Extension<i64>,
-    Path(music_id): Path<i64>,
-    State(mut music_client): State<MusicClient>,
+    Path(track_id): Path<i64>,
+    State(mut tracks_client): State<TracksClient>,
     req: Request,
     next: Next,
 ) -> Result<Response, HandlerError> {
-    match music_client
-        .check_owner(catalog_grpc::CheckMusicOwnerReq { music_id, user_id })
+    match tracks_client
+        .check_owner(catalog_grpc::CheckTrackOwnerReq { track_id, user_id })
         .await
     {
         Ok(_) => Ok(next.run(req).await),

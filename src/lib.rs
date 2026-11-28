@@ -4,12 +4,12 @@ use crate::{
     clients::{
         auth::AuthClient, categories::CategoriesClient, comments::CommentsClient,
         follows::FollowsClient, identity::identity_grpc::identity_client::IdentityClient,
-        likes::LikesClient, music::MusicClient, playlists::PlaylistsClient,
+        likes::LikesClient, playlists::PlaylistsClient, tracks::TracksClient,
     },
     handlers::{
         auth::create_auth_router, categories::create_categories_router,
-        comments::create_comments_router, music::create_music_router,
-        playlists::create_playlists_router, user::create_user_router,
+        comments::create_comments_router, playlists::create_playlists_router,
+        tracks::create_tracks_router, user::create_user_router,
     },
 };
 use anyhow::Result;
@@ -35,12 +35,12 @@ pub async fn run(conf: config::Config) -> Result<()> {
 
     let auth_client = AuthClient::build(conf.services.auth.clone()).await?;
     let identity_client = IdentityClient::build(conf.services.identity.clone()).await?;
-    let categories_client = CategoriesClient::build(conf.services.music_catalog.clone()).await?;
-    let music_client = MusicClient::build(conf.services.music_catalog.clone()).await?;
-    let likes_client = LikesClient::build(conf.services.music_catalog.clone()).await?;
+    let categories_client = CategoriesClient::build(conf.services.catalog.clone()).await?;
+    let tracks_client = TracksClient::build(conf.services.catalog.clone()).await?;
+    let likes_client = LikesClient::build(conf.services.catalog.clone()).await?;
     let follows_client = FollowsClient::build(conf.services.social.clone()).await?;
     let comments_client = CommentsClient::build(conf.services.social.clone()).await?;
-    let playlists_client = PlaylistsClient::build(conf.services.music_catalog.clone()).await?;
+    let playlists_client = PlaylistsClient::build(conf.services.catalog.clone()).await?;
 
     let auth_conf = Arc::new(conf.auth);
 
@@ -63,9 +63,9 @@ pub async fn run(conf: config::Config) -> Result<()> {
         )
         .nest("/categories", create_categories_router(categories_client))
         .nest(
-            "/music",
-            create_music_router(
-                music_client.clone(),
+            "/tracks",
+            create_tracks_router(
+                tracks_client.clone(),
                 likes_client,
                 identity_client.clone(),
                 auth_client.clone(),
@@ -77,7 +77,7 @@ pub async fn run(conf: config::Config) -> Result<()> {
                 comments_client,
                 auth_client.clone(),
                 identity_client.clone(),
-                music_client.clone(),
+                tracks_client.clone(),
             ),
         )
         .nest(

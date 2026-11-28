@@ -7,19 +7,19 @@ use crate::{
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UserMusicPageQuery {
+pub struct UserTrackPageQuery {
     pub page_number: i32,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CreateMusicReq {
+pub struct CreateTrackReq {
     pub title: String,
     pub description: Option<String>,
     pub categories_ids: Vec<i64>,
 }
 
-pub type UpdateMusicReq = CreateMusicReq;
+pub type UpdateTrackReq = CreateTrackReq;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,7 +42,7 @@ pub struct NotifyUploadAssetReq {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FullMusicData {
+pub struct FullTrackData {
     pub id: i64,
     pub title: String,
     pub description: Option<String>,
@@ -57,32 +57,32 @@ pub struct FullMusicData {
     pub is_liked: bool,
 }
 
-impl FullMusicData {
-    pub fn new(music: catalog_grpc::FullMusicData, uploader: Option<BasicUserData>) -> Self {
-        FullMusicData {
-            id: music.id,
-            title: music.title,
-            description: music.description,
-            thumbnail_url: music.thumbnail_url,
-            duration_seconds: music.duration_seconds,
-            play_count: music.play_count,
-            like_count: music.like_count,
+impl FullTrackData {
+    pub fn new(track: catalog_grpc::FullTrackData, uploader: Option<BasicUserData>) -> Self {
+        FullTrackData {
+            id: track.id,
+            title: track.title,
+            description: track.description,
+            thumbnail_url: track.thumbnail_url,
+            duration_seconds: track.duration_seconds,
+            play_count: track.play_count,
+            like_count: track.like_count,
             uploader,
-            categories: music
+            categories: track
                 .categories
                 .into_iter()
                 .map(CategoryData::from)
                 .collect(),
-            upload_status: music.upload_status,
-            created_at: music.created_at,
-            is_liked: music.is_liked,
+            upload_status: track.upload_status,
+            created_at: track.created_at,
+            is_liked: track.is_liked,
         }
     }
 }
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct BasicMusicData {
+pub struct BasicTrackData {
     pub id: i64,
     pub title: String,
     pub thumbnail_url: Option<String>,
@@ -94,17 +94,17 @@ pub struct BasicMusicData {
     pub uploader: Option<BasicUserData>,
 }
 
-impl BasicMusicData {
-    pub fn new(music: catalog_grpc::BasicMusicData, uploader: Option<BasicUserData>) -> Self {
-        BasicMusicData {
-            id: music.id,
-            title: music.title,
-            thumbnail_url: music.thumbnail_url,
-            duration_seconds: music.duration_seconds,
-            play_count: music.play_count,
-            like_count: music.like_count,
-            upload_status: music.upload_status,
-            is_liked: music.is_liked,
+impl BasicTrackData {
+    pub fn new(track: catalog_grpc::BasicTrackData, uploader: Option<BasicUserData>) -> Self {
+        BasicTrackData {
+            id: track.id,
+            title: track.title,
+            thumbnail_url: track.thumbnail_url,
+            duration_seconds: track.duration_seconds,
+            play_count: track.play_count,
+            like_count: track.like_count,
+            upload_status: track.upload_status,
+            is_liked: track.is_liked,
             uploader,
         }
     }
@@ -112,20 +112,20 @@ impl BasicMusicData {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BasicMusicPage {
-    pub music: Vec<BasicMusicData>,
+pub struct BasicTrackPage {
+    pub tracks: Vec<BasicTrackData>,
     pub total_pages: i64,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MusicLikeData {
+pub struct TrackLikeData {
     pub is_liked: bool,
 }
 
-impl From<catalog_grpc::MusicLikeData> for MusicLikeData {
-    fn from(data: catalog_grpc::MusicLikeData) -> Self {
-        MusicLikeData {
+impl From<catalog_grpc::TrackLikeData> for TrackLikeData {
+    fn from(data: catalog_grpc::TrackLikeData) -> Self {
+        TrackLikeData {
             is_liked: data.is_liked,
         }
     }

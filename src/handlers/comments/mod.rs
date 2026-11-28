@@ -13,7 +13,7 @@ use axum_cookie::{CookieLayer, CookieManager};
 use crate::{
     clients::{
         auth::AuthClient, catalog::catalog_grpc, comments::CommentsClient,
-        identity::IdentityClient, music::MusicClient, social::social_grpc,
+        identity::IdentityClient, social::social_grpc, tracks::TracksClient,
     },
     handlers::{
         comments::dto::{
@@ -21,7 +21,7 @@ use crate::{
             UpdateCommentReq,
         },
         error::HandlerError,
-        music::dto::BasicMusicData,
+        tracks::dto::BasicTrackData,
         user::get_basic_users,
     },
     middleware::{
@@ -37,7 +37,7 @@ struct CommentsState {
     pub comments_client: CommentsClient,
     pub auth_client: AuthClient,
     pub identity_client: IdentityClient,
-    pub music_client: MusicClient,
+    pub tracks_client: TracksClient,
 }
 
 #[axum::debug_handler]
@@ -47,7 +47,7 @@ async fn create_comment(
     Json(body): Json<CreateCommentReq>,
 ) -> Result<Response, HandlerError> {
     let req = social_grpc::CreateCommentReq {
-        music_id: body.music_id,
+        track_id: body.track_id,
         user_id,
         content: body.content,
     };
@@ -119,23 +119,23 @@ async fn toggle_comment_like(
 }
 
 #[axum::debug_handler]
-async fn get_music_comments(
+async fn get_track_comments(
     State(state): State<CommentsState>,
-    Path(music_id): Path<i64>,
+    Path(track_id): Path<i64>,
     Query(query): Query<CommentsPageQuery>,
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
     let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
     let mut comments_client = state.comments_client;
 
-    let req = social_grpc::GetMusicCommentsReq {
-        music_id,
+    let req = social_grpc::GetTrackCommentsReq {
+        track_id,
         page_number: query.page_number,
         requester_id,
     };
 
     let comments_page = comments_client
-        .get_music_comments(req)
+        .get_track_comments(req)
         .await
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
@@ -174,7 +174,7 @@ async fn get_user_comments(
 ) -> Result<Response, HandlerError> {
     let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
     let mut comments_client = state.comments_client;
-    let mut music_client = state.music_client;
+    let mut tracks_client = state.tracks_client;
 
     let req = social_grpc::GetUserCommentsReq {
         user_id,
@@ -188,18 +188,18 @@ async fn get_user_comments(
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 
-    let music_ids = comments_page.comments.iter().map(|v| v.music_id).collect();
-    let req = catalog_grpc::GetBasicMusicReq {
-        music_ids,
+    let track_ids = comments_page.comments.iter().map(|v| v.track_id).collect();
+    let req = catalog_grpc::GetBasicTracksReq {
+        track_ids,
         requester_id,
     };
 
-    let music = match music_client.get_basic_music(req).await {
+    let tracks = match tracks_client.get_basic_tracks(req).await {
         Ok(v) => Some(
             v.into_inner()
-                .music
+                .tracks
                 .into_iter()
-                .map(|v| (v.id, BasicMusicData::new(v, None)))
+                .map(|v| (v.id, BasicTrackData::new(v, None)))
                 .collect::<HashMap<_, _>>(),
         ),
         Err(_) => None,
@@ -209,10 +209,10 @@ async fn get_user_comments(
         .comments
         .into_iter()
         .map(|v| {
-            let music = music
+            let track = tracks
                 .as_ref()
-                .and_then(|music| music.get(&v.music_id).cloned());
-            CommentData::new(v, None, music)
+                .and_then(|tracks| tracks.get(&v.track_id).cloned());
+            CommentData::new(v, None, track)
         })
         .collect();
 
@@ -227,10 +227,10 @@ pub fn create_comments_router(
     comments_client: CommentsClient,
     auth_client: AuthClient,
     identity_client: IdentityClient,
-    music_client: MusicClient,
+    tracks_client: TracksClient,
 ) -> Router {
     Router::new()
-        .route("/music/{music_id}", get(get_music_comments))
+        .route("/track/{track_id}", get(get_track_comments))
         .route("/user/{user_id}", get(get_user_comments))
         .merge(
             Router::new()
@@ -251,7 +251,7 @@ pub fn create_comments_router(
             comments_client,
             auth_client,
             identity_client,
-            music_client,
+            tracks_client,
         })
         .layer(CookieLayer::strict())
 }

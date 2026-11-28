@@ -2,13 +2,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     clients::social::social_grpc,
-    handlers::{music::dto::BasicMusicData, user::dto::BasicUserData},
+    handlers::{tracks::dto::BasicTrackData, user::dto::BasicUserData},
 };
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateCommentReq {
-    pub music_id: i64,
+    pub track_id: i64,
     pub content: String,
 }
 
@@ -33,14 +33,14 @@ pub struct CommentData {
     pub is_liked: bool,
     pub created_at: i64,
     pub commenter: Option<BasicUserData>,
-    pub music: Option<BasicMusicData>,
+    pub track: Option<BasicTrackData>,
 }
 
 impl CommentData {
     pub fn new(
         comment: social_grpc::CommentData,
         commenter: Option<BasicUserData>,
-        music: Option<BasicMusicData>,
+        track: Option<BasicTrackData>,
     ) -> Self {
         CommentData {
             comment_id: comment.comment_id,
@@ -49,7 +49,7 @@ impl CommentData {
             is_liked: comment.is_liked,
             created_at: comment.created_at,
             commenter,
-            music,
+            track,
         }
     }
 }

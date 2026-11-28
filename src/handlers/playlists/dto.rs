@@ -3,7 +3,7 @@ use validator::Validate;
 
 use crate::{
     clients::catalog::catalog_grpc,
-    handlers::{music::dto::BasicMusicData, user::dto::BasicUserData},
+    handlers::{tracks::dto::BasicTrackData, user::dto::BasicUserData},
 };
 
 #[derive(Deserialize, Validate)]
@@ -21,8 +21,8 @@ pub struct UpdatePlaylistReq {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TogglePlaylistMusicReq {
-    pub music_id: i64,
+pub struct TogglePlaylistTrackReq {
+    pub track_id: i64,
 }
 
 #[derive(Deserialize)]
@@ -53,8 +53,8 @@ impl BasicPlaylistData {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PlaylistMusicPage {
-    pub music: Vec<BasicMusicData>,
+pub struct PlaylistTrackPage {
+    pub tracks: Vec<BasicTrackData>,
     pub last_id: Option<i64>,
 }
 
