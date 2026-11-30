@@ -378,6 +378,50 @@ async fn update_track(
     Ok(StatusCode::OK.into_response())
 }
 
+#[axum::debug_handler]
+async fn get_listening_history(
+    State(state): State<TracksState>,
+    Path(user_id): Path<i64>,
+    cookies: CookieManager,
+    Query(query): Query<PaginationCursor>,
+) -> Result<Response, HandlerError> {
+    let mut tracks_client = state.tracks_client;
+    let identity_client = state.identity_client;
+    let auth_client = state.auth_client;
+    let requester_id = get_user_id_from_cookies(auth_client, cookies).await;
+
+    let req = catalog_grpc::GetListeningHistoryReq {
+        user_id,
+        last_id: query.last_id,
+        requester_id,
+    };
+    let tracks_page = tracks_client
+        .get_listening_history(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner();
+    let tracks = tracks_page.tracks;
+    let last_id = (!tracks.is_empty()).then_some(tracks_page.last_id);
+
+    let users = get_basic_users(
+        identity_client,
+        tracks.iter().map(|v| v.uploader_id).collect(),
+    )
+    .await
+    .ok();
+    let tracks = tracks
+        .into_iter()
+        .map(|v| {
+            let uploader = users
+                .as_ref()
+                .and_then(|users| users.get(&v.uploader_id).cloned());
+            BasicTrackData::new(v, uploader)
+        })
+        .collect();
+
+    Ok(Json(BasicTrackPage { tracks, last_id }).into_response())
+}
+
 pub fn create_tracks_router(
     tracks_client: TracksClient,
     likes_client: LikesClient,
@@ -385,6 +429,7 @@ pub fn create_tracks_router(
     auth_client: AuthClient,
 ) -> Router {
     Router::new()
+        .route("/listening-history/{user_id}", get(get_listening_history))
         .route("/{track_id}", get(get_full_track))
         .route("/{track_id}/play", post(request_play))
         .route("/user/{user_id}", get(get_user_tracks))
