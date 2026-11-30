@@ -14,15 +14,16 @@ use crate::{
         auth::AuthClient,
         catalog::catalog_grpc,
         identity::{IdentityClient, identity_grpc},
+        likes::LikesClient,
         playlists::PlaylistsClient,
     },
     handlers::{
         error::HandlerError,
         playlists::dto::{
-            BasicPlaylistData, CreatePlaylistReq, PaginationCursor, PlaylistMembershipData,
-            PlaylistTrackPage, TogglePlaylistTrackReq, UpdatePlaylistReq,
+            BasicPlaylistData, BasicPlaylistPage, CreatePlaylistReq, PaginationCursor,
+            PlaylistMembershipData, PlaylistTrackPage, TogglePlaylistTrackReq, UpdatePlaylistReq,
         },
-        tracks::dto::BasicTrackData,
+        tracks::dto::{BasicTrackData, LikeData},
         user::{dto::BasicUserData, get_basic_users},
     },
     middleware::{
@@ -36,8 +37,27 @@ mod dto;
 #[derive(Clone)]
 struct PlaylistsState {
     pub playlists_client: PlaylistsClient,
+    pub likes_client: LikesClient,
     pub identity_client: IdentityClient,
     pub auth_client: AuthClient,
+}
+
+async fn to_playlists_data(
+    playlists: Vec<catalog_grpc::BasicPlaylistData>,
+    identity_client: IdentityClient,
+) -> Vec<BasicPlaylistData> {
+    let user_ids = playlists.iter().map(|v| v.uploader_id).collect();
+    let users = get_basic_users(identity_client, user_ids).await.ok();
+
+    playlists
+        .into_iter()
+        .map(|playlist| {
+            let uploader = users
+                .as_ref()
+                .and_then(|users| users.get(&playlist.uploader_id).cloned());
+            BasicPlaylistData::new(playlist, uploader)
+        })
+        .collect()
 }
 
 #[axum::debug_handler]
@@ -54,6 +74,7 @@ async fn create_playlist(
     let req = catalog_grpc::CreatePlaylistReq {
         name: body.name,
         uploader_id,
+        is_visible: body.is_visible,
     };
 
     let playlist_id = playlists_client
@@ -95,6 +116,7 @@ async fn update_playlist(
     let req = catalog_grpc::UpdatePlaylistReq {
         playlist_id,
         new_name: body.new_name,
+        is_visible: body.is_visible,
     };
 
     playlists_client
@@ -142,28 +164,65 @@ async fn get_user_playlists(
         requester_id,
     };
 
-    let playlists = playlists_client
+    let playlist_page = playlists_client
         .get_user_playlists(req)
         .await
         .map_err(|_| HandlerError::InternalError)?
-        .into_inner()
-        .playlists;
+        .into_inner();
 
-    let user_ids = playlists.iter().map(|v| v.uploader_id).collect();
-    let users = get_basic_users(state.identity_client, user_ids).await.ok();
+    let last_id = (!playlist_page.playlists.is_empty()).then_some(playlist_page.last_id);
+    let playlists = to_playlists_data(playlist_page.playlists, state.identity_client).await;
 
-    Ok(Json(
-        playlists
-            .into_iter()
-            .map(|playlist| {
-                let uploader = users
-                    .as_ref()
-                    .and_then(|users| users.get(&playlist.uploader_id).cloned());
-                BasicPlaylistData::new(playlist, uploader)
-            })
-            .collect::<Vec<BasicPlaylistData>>(),
-    )
-    .into_response())
+    Ok(Json(BasicPlaylistPage { playlists, last_id }).into_response())
+}
+
+#[axum::debug_handler]
+async fn get_user_liked_playlists(
+    State(state): State<PlaylistsState>,
+    Path(user_id): Path<i64>,
+    Query(query): Query<PaginationCursor>,
+    cookies: CookieManager,
+) -> Result<Response, HandlerError> {
+    let mut likes_client = state.likes_client;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+
+    let req = catalog_grpc::GetUserLikedReq {
+        user_id,
+        last_id: query.last_id,
+        requester_id,
+    };
+
+    let liked_page = likes_client
+        .get_user_liked_playlists(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner();
+
+    let last_id = (!liked_page.playlists.is_empty()).then_some(liked_page.last_id);
+    let playlists = to_playlists_data(liked_page.playlists, state.identity_client).await;
+
+    Ok(Json(BasicPlaylistPage { playlists, last_id }).into_response())
+}
+
+#[axum::debug_handler]
+async fn toggle_playlist_like(
+    State(state): State<PlaylistsState>,
+    Extension(user_id): Extension<i64>,
+    Path(playlist_id): Path<i64>,
+) -> Result<Response, HandlerError> {
+    let mut likes_client = state.likes_client;
+    let req = catalog_grpc::TogglePlaylistLikeReq {
+        user_id,
+        playlist_id,
+    };
+
+    let like = likes_client
+        .toggle_playlist_like(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner();
+
+    Ok(Json(LikeData::from(like)).into_response())
 }
 
 #[axum::debug_handler]
@@ -241,16 +300,22 @@ async fn get_playlist(
 
 pub fn create_playlists_router(
     playlists_client: PlaylistsClient,
+    likes_client: LikesClient,
     identity_client: IdentityClient,
     auth_client: AuthClient,
 ) -> Router {
     Router::new()
         .route("/user/{user_id}", get(get_user_playlists))
+        .route("/user/{user_id}/liked", get(get_user_liked_playlists))
         .route("/{playlist_id}/tracks", get(get_playlist_tracks))
         .route("/{playlist_id}", get(get_playlist))
         .merge(
             Router::new()
-                .merge(Router::new().route("/", post(create_playlist)))
+                .merge(
+                    Router::new()
+                        .route("/", post(create_playlist))
+                        .route("/{playlist_id}/like", patch(toggle_playlist_like)),
+                )
                 .merge(
                     Router::new()
                         .route("/{playlist_id}", delete(delete_playlist))
@@ -265,6 +330,7 @@ pub fn create_playlists_router(
         )
         .with_state(PlaylistsState {
             playlists_client,
+            likes_client,
             identity_client,
             auth_client,
         })

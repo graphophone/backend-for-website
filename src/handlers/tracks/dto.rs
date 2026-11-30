@@ -7,8 +7,8 @@ use crate::{
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UserTrackPageQuery {
-    pub page_number: i32,
+pub struct PaginationCursor {
+    pub last_id: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -17,6 +17,7 @@ pub struct CreateTrackReq {
     pub title: String,
     pub description: Option<String>,
     pub categories_ids: Vec<i64>,
+    pub is_visible: bool,
 }
 
 pub type UpdateTrackReq = CreateTrackReq;
@@ -55,6 +56,7 @@ pub struct FullTrackData {
     pub upload_status: String,
     pub created_at: i64,
     pub is_liked: bool,
+    pub is_visible: bool,
 }
 
 impl FullTrackData {
@@ -76,6 +78,7 @@ impl FullTrackData {
             upload_status: track.upload_status,
             created_at: track.created_at,
             is_liked: track.is_liked,
+            is_visible: track.is_visible,
         }
     }
 }
@@ -91,6 +94,7 @@ pub struct BasicTrackData {
     pub like_count: i64,
     pub upload_status: String,
     pub is_liked: bool,
+    pub is_visible: bool,
     pub uploader: Option<BasicUserData>,
 }
 
@@ -105,6 +109,7 @@ impl BasicTrackData {
             like_count: track.like_count,
             upload_status: track.upload_status,
             is_liked: track.is_liked,
+            is_visible: track.is_visible,
             uploader,
         }
     }
@@ -114,18 +119,18 @@ impl BasicTrackData {
 #[serde(rename_all = "camelCase")]
 pub struct BasicTrackPage {
     pub tracks: Vec<BasicTrackData>,
-    pub total_pages: i64,
+    pub last_id: Option<i64>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TrackLikeData {
+pub struct LikeData {
     pub is_liked: bool,
 }
 
-impl From<catalog_grpc::LikeData> for TrackLikeData {
+impl From<catalog_grpc::LikeData> for LikeData {
     fn from(data: catalog_grpc::LikeData) -> Self {
-        TrackLikeData {
+        LikeData {
             is_liked: data.is_liked,
         }
     }

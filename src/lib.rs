@@ -66,7 +66,7 @@ pub async fn run(conf: config::Config) -> Result<()> {
             "/tracks",
             create_tracks_router(
                 tracks_client.clone(),
-                likes_client,
+                likes_client.clone(),
                 identity_client.clone(),
                 auth_client.clone(),
             ),
@@ -84,6 +84,7 @@ pub async fn run(conf: config::Config) -> Result<()> {
             "/playlists",
             create_playlists_router(
                 playlists_client,
+                likes_client,
                 identity_client.clone(),
                 auth_client.clone(),
             ),

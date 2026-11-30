@@ -7,9 +7,11 @@ use crate::{
 };
 
 #[derive(Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
 pub struct CreatePlaylistReq {
     #[validate(length(min = 1, max = 24))]
     pub name: String,
+    pub is_visible: bool,
 }
 
 #[derive(Deserialize, Validate)]
@@ -17,6 +19,7 @@ pub struct CreatePlaylistReq {
 pub struct UpdatePlaylistReq {
     #[validate(length(min = 1, max = 24))]
     pub new_name: String,
+    pub is_visible: bool,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +45,7 @@ pub struct BasicPlaylistData {
     pub total_duration_seconds: i64,
     pub like_count: i64,
     pub is_liked: bool,
+    pub is_visible: bool,
 }
 
 impl BasicPlaylistData {
@@ -55,8 +59,16 @@ impl BasicPlaylistData {
             total_duration_seconds: playlist.total_duration_seconds,
             like_count: playlist.like_count,
             is_liked: playlist.is_liked,
+            is_visible: playlist.is_visible,
         }
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BasicPlaylistPage {
+    pub playlists: Vec<BasicPlaylistData>,
+    pub last_id: Option<i64>,
 }
 
 #[derive(Serialize)]

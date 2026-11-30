@@ -12,7 +12,7 @@ use tonic::Code;
 use crate::{
     clients::{
         auth::AuthClient,
-        catalog::catalog_grpc,
+        catalog::catalog_grpc::{self},
         identity::{IdentityClient, identity_grpc},
         likes::LikesClient,
         tracks::TracksClient,
@@ -20,10 +20,10 @@ use crate::{
     handlers::{
         error::HandlerError,
         tracks::dto::{
-            BasicTrackData, BasicTrackPage, CreateTrackReq, FullTrackData, TrackLikeData,
-            UpdateTrackReq, UserTrackPageQuery,
+            BasicTrackData, BasicTrackPage, CreateTrackReq, FullTrackData, LikeData,
+            PaginationCursor, UpdateTrackReq,
         },
-        user::dto::BasicUserData,
+        user::{dto::BasicUserData, get_basic_users},
     },
     middleware::{
         auth::{auth_middleware, get_user_id_from_cookies},
@@ -36,6 +36,7 @@ pub mod dto;
 #[derive(Clone)]
 struct TracksState {
     pub tracks_client: TracksClient,
+    pub likes_client: LikesClient,
     pub identity_client: IdentityClient,
     pub auth_client: AuthClient,
 }
@@ -49,6 +50,7 @@ async fn create_track(
         title: body.title,
         description: body.description,
         uploader_id: user_id,
+        is_visible: body.is_visible,
         categories_ids: body.categories_ids,
     };
     let track_id = match tracks_client.create_track(req).await {
@@ -233,16 +235,17 @@ async fn get_user_tracks(
     State(state): State<TracksState>,
     cookies: CookieManager,
     Path(user_id): Path<i64>,
-    Query(query): Query<UserTrackPageQuery>,
+    Query(query): Query<PaginationCursor>,
 ) -> Result<Response, HandlerError> {
     let auth_client = state.auth_client;
     let mut tracks_client = state.tracks_client;
+    let mut identity_client = state.identity_client;
 
     let requester_id = get_user_id_from_cookies(auth_client, cookies).await;
 
     let req = catalog_grpc::GetUserTracksReq {
         user_id,
-        page_number: query.page_number,
+        last_id: query.last_id,
         requester_id,
     };
 
@@ -251,23 +254,70 @@ async fn get_user_tracks(
         Err(_) => return Err(HandlerError::InternalError),
     };
 
+    let last_id = (!track_page.tracks.is_empty()).then_some(track_page.last_id);
     let is_owner = match requester_id {
         Some(v) => v == user_id,
         None => false,
     };
-    let tracks = track_page
-        .tracks
+
+    let tracks = track_page.tracks;
+    let uploader = identity_client
+        .get_basic_user(identity_grpc::UserId { user_id })
+        .await
+        .ok()
+        .map(|v| BasicUserData::from(v.into_inner()));
+
+    let tracks = tracks
         .into_iter()
-        .filter(|v| is_owner || v.upload_status == "uploaded")
-        // TODO: fetch the uploader from identity instead of sending None
-        .map(|v| BasicTrackData::new(v, None))
+        .filter_map(|track| {
+            if !is_owner && track.upload_status != "uploaded" {
+                return None;
+            }
+            Some(BasicTrackData::new(track, uploader.clone()))
+        })
         .collect();
 
-    Ok(Json(BasicTrackPage {
-        tracks,
-        total_pages: track_page.total_pages,
-    })
-    .into_response())
+    Ok(Json(BasicTrackPage { tracks, last_id }).into_response())
+}
+
+#[axum::debug_handler]
+async fn get_user_liked_tracks(
+    State(state): State<TracksState>,
+    cookies: CookieManager,
+    Path(user_id): Path<i64>,
+    Query(query): Query<PaginationCursor>,
+) -> Result<Response, HandlerError> {
+    let mut likes_client = state.likes_client;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+
+    let req = catalog_grpc::GetUserLikedReq {
+        user_id,
+        last_id: query.last_id,
+        requester_id,
+    };
+
+    let liked_page = likes_client
+        .get_user_liked_tracks(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner();
+
+    let last_id = (!liked_page.tracks.is_empty()).then_some(liked_page.last_id);
+    let user_ids = liked_page.tracks.iter().map(|v| v.uploader_id).collect();
+    let users = get_basic_users(state.identity_client, user_ids).await.ok();
+
+    let tracks = liked_page
+        .tracks
+        .into_iter()
+        .map(|v| {
+            let uploader = users
+                .as_ref()
+                .and_then(|users| users.get(&v.uploader_id).cloned());
+            BasicTrackData::new(v, uploader)
+        })
+        .collect();
+
+    Ok(Json(BasicTrackPage { tracks, last_id }).into_response())
 }
 
 #[axum::debug_handler]
@@ -279,17 +329,24 @@ async fn toggle_track_like(
     let req = catalog_grpc::ToggleTrackLikeReq { track_id, user_id };
 
     match likes_client.toggle_track_like(req).await {
-        Ok(v) => Ok(Json(TrackLikeData::from(v.into_inner())).into_response()),
+        Ok(v) => Ok(Json(LikeData::from(v.into_inner())).into_response()),
         Err(_) => Err(HandlerError::InternalError),
     }
 }
 
 #[axum::debug_handler]
 async fn request_play(
-    State(mut tracks_client): State<TracksClient>,
+    State(state): State<TracksState>,
+    cookies: CookieManager,
     Path(track_id): Path<i64>,
 ) -> Result<Response, HandlerError> {
-    let req = catalog_grpc::TrackId { track_id };
+    let mut tracks_client = state.tracks_client;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+
+    let req = catalog_grpc::TrackPlayReq {
+        track_id,
+        requester_id,
+    };
 
     match tracks_client.request_track_play(req).await {
         Ok(res) => {
@@ -311,6 +368,7 @@ async fn update_track(
         title: body.title,
         description: body.description,
         categories_ids: body.categories_ids,
+        is_visible: body.is_visible,
     };
 
     if let Err(_) = tracks_client.update_track(req).await {
@@ -328,17 +386,15 @@ pub fn create_tracks_router(
 ) -> Router {
     Router::new()
         .route("/{track_id}", get(get_full_track))
+        .route("/{track_id}/play", post(request_play))
         .route("/user/{user_id}", get(get_user_tracks))
+        .route("/user/{user_id}/liked", get(get_user_liked_tracks))
         .with_state(TracksState {
             tracks_client: tracks_client.clone(),
+            likes_client: likes_client.clone(),
             identity_client: identity_client.clone(),
             auth_client: auth_client.clone(),
         })
-        .merge(
-            Router::new()
-                .route("/{track_id}/play", post(request_play))
-                .with_state(tracks_client.clone()),
-        )
         .merge(
             Router::new()
                 .route("/{track_id}/like", patch(toggle_track_like))
