@@ -38,6 +38,10 @@ pub struct BasicPlaylistData {
     pub name: String,
     pub uploader: Option<BasicUserData>,
     pub thumbnail_url: Option<String>,
+    pub tracks_count: i64,
+    pub total_duration_seconds: i64,
+    pub like_count: i64,
+    pub is_liked: bool,
 }
 
 impl BasicPlaylistData {
@@ -47,6 +51,10 @@ impl BasicPlaylistData {
             name: playlist.name,
             uploader,
             thumbnail_url: playlist.thumbnail_url,
+            tracks_count: playlist.tracks_count,
+            total_duration_seconds: playlist.total_duration_seconds,
+            like_count: playlist.like_count,
+            is_liked: playlist.is_liked,
         }
     }
 }

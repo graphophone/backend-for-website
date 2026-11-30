@@ -131,12 +131,15 @@ async fn get_user_playlists(
     State(state): State<PlaylistsState>,
     Path(user_id): Path<i64>,
     Query(query): Query<PaginationCursor>,
+    cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
     let mut playlists_client = state.playlists_client;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
 
     let req = catalog_grpc::GetUserPlaylistsReq {
         user_id,
         last_id: query.last_id,
+        requester_id,
     };
 
     let playlists = playlists_client
@@ -189,7 +192,7 @@ async fn get_playlist_tracks(
     let user_ids = track_page.tracks.iter().map(|v| v.uploader_id).collect();
     let users = get_basic_users(state.identity_client, user_ids).await.ok();
 
-    let tracks = track_page
+    let tracks: Vec<BasicTrackData> = track_page
         .tracks
         .into_iter()
         .map(|v| {
@@ -200,10 +203,9 @@ async fn get_playlist_tracks(
         })
         .collect();
 
-    Ok(Json(PlaylistTrackPage {
-        tracks,
-        last_id: track_page.last_id,
-    })
+    let last_id = (!tracks.is_empty()).then_some(track_page.last_id);
+
+    Ok(Json(PlaylistTrackPage { tracks, last_id })
     .into_response())
 }
 
@@ -211,12 +213,17 @@ async fn get_playlist_tracks(
 async fn get_playlist(
     State(state): State<PlaylistsState>,
     Path(playlist_id): Path<i64>,
+    cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
     let mut playlists_client = state.playlists_client;
     let mut identity_client = state.identity_client;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
 
     let playlist = playlists_client
-        .get_basic_playlist(catalog_grpc::PlaylistId { playlist_id })
+        .get_basic_playlist(catalog_grpc::GetPlaylistReq {
+            playlist_id,
+            requester_id,
+        })
         .await
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();

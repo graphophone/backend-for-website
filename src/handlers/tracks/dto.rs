@@ -123,8 +123,8 @@ pub struct TrackLikeData {
     pub is_liked: bool,
 }
 
-impl From<catalog_grpc::TrackLikeData> for TrackLikeData {
-    fn from(data: catalog_grpc::TrackLikeData) -> Self {
+impl From<catalog_grpc::LikeData> for TrackLikeData {
+    fn from(data: catalog_grpc::LikeData) -> Self {
         TrackLikeData {
             is_liked: data.is_liked,
         }
