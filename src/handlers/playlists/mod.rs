@@ -18,10 +18,12 @@ use crate::{
         playlists::PlaylistsClient,
     },
     handlers::{
+        categories::dto::SearchQuery,
         error::HandlerError,
         playlists::dto::{
             BasicPlaylistData, BasicPlaylistPage, CreatePlaylistReq, PaginationCursor,
-            PlaylistMembershipData, PlaylistTrackPage, TogglePlaylistTrackReq, UpdatePlaylistReq,
+            PlaylistForTrackData, PlaylistMembershipData, PlaylistTrackPage,
+            TogglePlaylistTrackReq, UpdatePlaylistReq,
         },
         tracks::dto::{BasicTrackData, LikeData},
         user::{dto::BasicUserData, get_basic_users},
@@ -146,6 +148,33 @@ async fn toggle_playlist_track(
         .into_inner();
 
     Ok(Json(PlaylistMembershipData::from(membership)).into_response())
+}
+
+#[axum::debug_handler]
+async fn get_playlists_for_track(
+    State(state): State<PlaylistsState>,
+    Extension(user_id): Extension<i64>,
+    Path(track_id): Path<i64>,
+    Query(query): Query<SearchQuery>,
+) -> Result<Response, HandlerError> {
+    let mut playlists_client = state.playlists_client;
+    let req = catalog_grpc::PlaylistsForTrackReq {
+        track_id,
+        user_id,
+        search_token: query.search_token,
+    };
+
+    let playlists: Vec<PlaylistForTrackData> = playlists_client
+        .get_playlists_for_track(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner()
+        .playlists
+        .into_iter()
+        .map(PlaylistForTrackData::from)
+        .collect();
+
+    Ok(Json(playlists).into_response())
 }
 
 #[axum::debug_handler]
@@ -314,7 +343,8 @@ pub fn create_playlists_router(
                 .merge(
                     Router::new()
                         .route("/", post(create_playlist))
-                        .route("/{playlist_id}/like", patch(toggle_playlist_like)),
+                        .route("/{playlist_id}/like", patch(toggle_playlist_like))
+                        .route("/for-track/{track_id}", get(get_playlists_for_track)),
                 )
                 .merge(
                     Router::new()

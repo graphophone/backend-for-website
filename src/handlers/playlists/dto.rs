@@ -91,3 +91,25 @@ impl From<catalog_grpc::PlaylistMembershipData> for PlaylistMembershipData {
         }
     }
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistForTrackData {
+    pub id: i64,
+    pub name: String,
+    pub thumbnail_url: Option<String>,
+    pub is_visible: bool,
+    pub is_added: bool,
+}
+
+impl From<catalog_grpc::PlaylistForTrackData> for PlaylistForTrackData {
+    fn from(playlist: catalog_grpc::PlaylistForTrackData) -> Self {
+        PlaylistForTrackData {
+            id: playlist.id,
+            name: playlist.name,
+            thumbnail_url: playlist.thumbnail_url,
+            is_visible: playlist.is_visible,
+            is_added: playlist.is_added,
+        }
+    }
+}
