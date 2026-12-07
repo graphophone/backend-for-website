@@ -25,6 +25,7 @@ use crate::{
             PlaylistForTrackData, PlaylistMembershipData, PlaylistTrackPage,
             TogglePlaylistTrackReq, UpdatePlaylistReq,
         },
+        search::SearchPageQuery,
         tracks::dto::{BasicTrackData, LikeData},
         user::{dto::BasicUserData, get_basic_users},
     },
@@ -206,6 +207,42 @@ async fn get_user_playlists(
 }
 
 #[axum::debug_handler]
+async fn search_playlists(
+    State(state): State<PlaylistsState>,
+    Query(query): Query<SearchPageQuery>,
+    cookies: CookieManager,
+) -> Result<Response, HandlerError> {
+    let Some(search_token) = query.search_token() else {
+        return Ok(Json(BasicPlaylistPage {
+            playlists: Vec::new(),
+            last_id: None,
+        })
+        .into_response());
+    };
+    let limit = query.limit();
+    let mut playlists_client = state.playlists_client;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+
+    let req = catalog_grpc::SearchReq {
+        search_token: search_token.to_string(),
+        limit,
+        last_id: query.last_id,
+        requester_id,
+    };
+
+    let search_page = playlists_client
+        .search_playlists(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner();
+
+    let last_id = (!search_page.playlists.is_empty()).then_some(search_page.last_id);
+    let playlists = to_playlists_data(search_page.playlists, state.identity_client).await;
+
+    Ok(Json(BasicPlaylistPage { playlists, last_id }).into_response())
+}
+
+#[axum::debug_handler]
 async fn get_user_liked_playlists(
     State(state): State<PlaylistsState>,
     Path(user_id): Path<i64>,
@@ -334,6 +371,7 @@ pub fn create_playlists_router(
     auth_client: AuthClient,
 ) -> Router {
     Router::new()
+        .route("/search", get(search_playlists))
         .route("/user/{user_id}", get(get_user_playlists))
         .route("/user/{user_id}/liked", get(get_user_liked_playlists))
         .route("/{playlist_id}/tracks", get(get_playlist_tracks))

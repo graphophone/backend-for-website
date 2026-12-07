@@ -23,6 +23,7 @@ use crate::{
             BasicTrackData, BasicTrackPage, CreateTrackReq, FullTrackData, LikeData,
             PaginationCursor, UpdateTrackReq,
         },
+        search::SearchPageQuery,
         user::{dto::BasicUserData, get_basic_users},
     },
     middleware::{
@@ -321,6 +322,54 @@ async fn get_user_liked_tracks(
 }
 
 #[axum::debug_handler]
+async fn search_tracks(
+    State(state): State<TracksState>,
+    cookies: CookieManager,
+    Query(query): Query<SearchPageQuery>,
+) -> Result<Response, HandlerError> {
+    let Some(search_token) = query.search_token() else {
+        return Ok(Json(BasicTrackPage {
+            tracks: Vec::new(),
+            last_id: None,
+        })
+        .into_response());
+    };
+    let limit = query.limit();
+    let mut tracks_client = state.tracks_client;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+
+    let req = catalog_grpc::SearchReq {
+        search_token: search_token.to_string(),
+        limit,
+        last_id: query.last_id,
+        requester_id,
+    };
+
+    let search_page = tracks_client
+        .search_tracks(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner();
+
+    let last_id = (!search_page.tracks.is_empty()).then_some(search_page.last_id);
+    let user_ids = search_page.tracks.iter().map(|v| v.uploader_id).collect();
+    let users = get_basic_users(state.identity_client, user_ids).await.ok();
+
+    let tracks = search_page
+        .tracks
+        .into_iter()
+        .map(|v| {
+            let uploader = users
+                .as_ref()
+                .and_then(|users| users.get(&v.uploader_id).cloned());
+            BasicTrackData::new(v, uploader)
+        })
+        .collect();
+
+    Ok(Json(BasicTrackPage { tracks, last_id }).into_response())
+}
+
+#[axum::debug_handler]
 async fn toggle_track_like(
     State(mut likes_client): State<LikesClient>,
     Extension(user_id): Extension<i64>,
@@ -430,6 +479,7 @@ pub fn create_tracks_router(
 ) -> Router {
     Router::new()
         .route("/listening-history/{user_id}", get(get_listening_history))
+        .route("/search", get(search_tracks))
         .route("/{track_id}", get(get_full_track))
         .route("/{track_id}/play", post(request_play))
         .route("/user/{user_id}", get(get_user_tracks))

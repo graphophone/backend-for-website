@@ -9,9 +9,11 @@ use crate::{
     },
     handlers::{
         error::HandlerError,
+        search::SearchPageQuery,
         user::dto::{
             BasicUserData, FollowData, FollowsCountData, FollowsPage, FollowsPageQuery,
-            FullUserData, ImageTypeQuery, UpdatePasswordReq, UpdateUserReq, UserFollowData,
+            FullUserData, ImageTypeQuery, SearchUsersPage, UpdatePasswordReq, UpdateUserReq,
+            UserFollowData,
         },
     },
     middleware::auth::{auth_middleware, get_user_id_from_cookies},
@@ -25,6 +27,7 @@ use axum::{
     routing::{delete, get, patch, put},
 };
 use axum_cookie::{CookieLayer, CookieManager};
+use tokio::task::JoinSet;
 use tonic::Code;
 use validator::Validate;
 
@@ -359,6 +362,73 @@ async fn get_user_followers(
     .into_response())
 }
 
+// TODO: add one batch GetFollowsCounts RPC to social instead of one request per user
+async fn get_follows_counts(
+    follows_client: FollowsClient,
+    user_ids: Vec<i64>,
+    requester_id: Option<i64>,
+) -> HashMap<i64, FollowsCountData> {
+    let mut requests = JoinSet::new();
+    for user_id in user_ids {
+        let mut follows_client = follows_client.clone();
+        requests.spawn(async move {
+            let req = social_grpc::GetFollowsCountReq {
+                user_id,
+                requester_id,
+            };
+            let follows_count = follows_client.get_follows_count(req).await.ok()?;
+            Some((user_id, FollowsCountData::from(follows_count.into_inner())))
+        });
+    }
+
+    requests.join_all().await.into_iter().flatten().collect()
+}
+
+#[axum::debug_handler]
+async fn search_users(
+    State(state): State<UserState>,
+    Query(query): Query<SearchPageQuery>,
+    cookies: CookieManager,
+) -> Result<Response, HandlerError> {
+    let Some(search_token) = query.search_token() else {
+        return Ok(Json(SearchUsersPage {
+            users: Vec::new(),
+            last_id: None,
+        })
+        .into_response());
+    };
+    let limit = query.limit();
+    let mut identity_client = state.identity_client;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+
+    let req = identity_grpc::SearchUsersReq {
+        search_token: search_token.to_string(),
+        limit,
+        last_id: query.last_id,
+    };
+
+    let search_page = identity_client
+        .search_users(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner();
+
+    let last_id = (!search_page.users.is_empty()).then_some(search_page.last_id);
+    let user_ids = search_page.users.iter().map(|v| v.user_id).collect();
+    let mut follows_counts = get_follows_counts(state.follows_client, user_ids, requester_id).await;
+
+    let users = search_page
+        .users
+        .into_iter()
+        .map(|user| FollowData {
+            follows_count: follows_counts.remove(&user.user_id),
+            user: BasicUserData::from(user),
+        })
+        .collect();
+
+    Ok(Json(SearchUsersPage { users, last_id }).into_response())
+}
+
 #[axum::debug_handler]
 async fn delete_me(
     State(state): State<UserState>,
@@ -422,6 +492,7 @@ pub fn create_user_router(
     follows_client: FollowsClient,
 ) -> Router {
     Router::new()
+        .route("/search", get(search_users))
         .route("/{user_id}", get(get_user))
         .route("/{user_id}/followings", get(get_user_followings))
         .route("/{user_id}/followers", get(get_user_followers))

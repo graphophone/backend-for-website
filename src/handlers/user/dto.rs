@@ -155,3 +155,10 @@ pub struct FollowsPage {
     pub total_pages: i64,
     pub follows: Vec<FollowData>,
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchUsersPage {
+    pub users: Vec<FollowData>,
+    pub last_id: Option<i64>,
+}
