@@ -471,6 +471,19 @@ async fn get_listening_history(
     Ok(Json(BasicTrackPage { tracks, last_id }).into_response())
 }
 
+#[axum::debug_handler]
+async fn clear_listening_history(
+    State(mut tracks_client): State<TracksClient>,
+    Extension(user_id): Extension<i64>,
+) -> Result<Response, HandlerError> {
+    let req = catalog_grpc::ClearListeningHistoryReq { user_id };
+
+    match tracks_client.clear_listening_history(req).await {
+        Ok(_) => Ok(StatusCode::OK.into_response()),
+        Err(_) => Err(HandlerError::InternalError),
+    }
+}
+
 pub fn create_tracks_router(
     tracks_client: TracksClient,
     likes_client: LikesClient,
@@ -499,6 +512,7 @@ pub fn create_tracks_router(
         .merge(
             Router::new()
                 .route("/", post(create_track))
+                .route("/listening-history", delete(clear_listening_history))
                 .merge(
                     Router::new()
                         .route(
