@@ -1,6 +1,6 @@
 use crate::{
     clients::{identity::identity_grpc, social::social_grpc},
-    util::{password::validate_password, user_actions::RecentAction},
+    util::password::validate_password,
 };
 use serde::{Deserialize, Serialize};
 use validator::Validate;
@@ -94,6 +94,15 @@ pub struct FollowData {
     pub follows_count: Option<FollowsCountData>,
 }
 
+impl FollowData {
+    pub fn new(follow: social_grpc::FollowData, user: BasicUserData) -> Self {
+        FollowData {
+            user,
+            follows_count: follow.follows_count.map(FollowsCountData::from),
+        }
+    }
+}
+
 #[derive(Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateUserReq {
@@ -143,17 +152,11 @@ pub struct ImageTypeQuery {
     pub image_type: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FollowsPageQuery {
-    pub page_number: i64,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FollowsPage {
-    pub total_pages: i64,
     pub follows: Vec<FollowData>,
+    pub last_id: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -163,19 +166,13 @@ pub struct SearchUsersPage {
     pub last_id: Option<i64>,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RecentActionQuery {
+pub struct RecentUserActionsCursor {
     pub last_tracks_id: Option<i64>,
     pub last_playlists_id: Option<i64>,
     pub last_comments_id: Option<i64>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RecentActionsPage {
-    pub last_tracks_id: Option<i64>,
-    pub last_playlists_id: Option<i64>,
-    pub last_comments_id: Option<i64>,
-    pub actions: Vec<RecentAction>,
+    pub last_track_likes_id: Option<i64>,
+    pub last_playlist_likes_id: Option<i64>,
+    pub last_follows_id: Option<i64>,
 }

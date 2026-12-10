@@ -21,11 +21,11 @@ use crate::{
     },
     handlers::{
         error::HandlerError,
-        tracks::dto::{
-            BasicTrackData, BasicTrackPage, CreateTrackReq, FullTrackData, LikeData,
-            PaginationCursor, UpdateTrackReq,
-        },
+        pagination::PageQuery,
         search::SearchPageQuery,
+        tracks::dto::{
+            BasicTrackData, BasicTrackPage, CreateTrackReq, FullTrackData, LikeData, UpdateTrackReq,
+        },
         user::{dto::BasicUserData, get_basic_users},
     },
     middleware::{
@@ -260,7 +260,7 @@ async fn get_user_tracks(
     State(state): State<TracksState>,
     cookies: CookieManager,
     Path(user_id): Path<i64>,
-    Query(query): Query<PaginationCursor>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Response, HandlerError> {
     let auth_client = state.auth_client;
     let mut tracks_client = state.tracks_client;
@@ -271,6 +271,7 @@ async fn get_user_tracks(
     let req = catalog_grpc::GetUserTracksReq {
         user_id,
         last_id: query.last_id,
+        limit: query.limit,
         requester_id,
     };
 
@@ -279,7 +280,7 @@ async fn get_user_tracks(
         Err(_) => return Err(HandlerError::InternalError),
     };
 
-    let last_id = (!track_page.tracks.is_empty()).then_some(track_page.last_id);
+    let last_id = track_page.last_id;
     let is_owner = match requester_id {
         Some(v) => v == user_id,
         None => false,
@@ -310,7 +311,7 @@ async fn get_user_liked_tracks(
     State(state): State<TracksState>,
     cookies: CookieManager,
     Path(user_id): Path<i64>,
-    Query(query): Query<PaginationCursor>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Response, HandlerError> {
     let mut likes_client = state.likes_client;
     let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
@@ -318,6 +319,7 @@ async fn get_user_liked_tracks(
     let req = catalog_grpc::GetUserLikedReq {
         user_id,
         last_id: query.last_id,
+        limit: query.limit,
         requester_id,
     };
 
@@ -327,12 +329,16 @@ async fn get_user_liked_tracks(
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 
-    let last_id = (!liked_page.tracks.is_empty()).then_some(liked_page.last_id);
-    let user_ids = liked_page.tracks.iter().map(|v| v.uploader_id).collect();
+    let last_id = liked_page.last_id;
+    let tracks: Vec<_> = liked_page
+        .tracks
+        .into_iter()
+        .filter_map(|v| v.track)
+        .collect();
+    let user_ids = tracks.iter().map(|v| v.uploader_id).collect();
     let users = get_basic_users(state.identity_client, user_ids).await.ok();
 
-    let tracks = liked_page
-        .tracks
+    let tracks = tracks
         .into_iter()
         .map(|v| {
             let uploader = users
@@ -358,13 +364,12 @@ async fn search_tracks(
         })
         .into_response());
     };
-    let limit = query.limit();
     let mut tracks_client = state.tracks_client;
     let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
 
     let req = catalog_grpc::SearchReq {
         search_token: search_token.to_string(),
-        limit,
+        limit: query.limit,
         last_id: query.last_id,
         requester_id,
     };
@@ -375,7 +380,7 @@ async fn search_tracks(
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 
-    let last_id = (!search_page.tracks.is_empty()).then_some(search_page.last_id);
+    let last_id = search_page.last_id;
     let user_ids = search_page.tracks.iter().map(|v| v.uploader_id).collect();
     let users = get_basic_users(state.identity_client, user_ids).await.ok();
 
@@ -456,7 +461,7 @@ async fn get_listening_history(
     State(state): State<TracksState>,
     Path(user_id): Path<i64>,
     cookies: CookieManager,
-    Query(query): Query<PaginationCursor>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Response, HandlerError> {
     let mut tracks_client = state.tracks_client;
     let identity_client = state.identity_client;
@@ -466,6 +471,7 @@ async fn get_listening_history(
     let req = catalog_grpc::GetListeningHistoryReq {
         user_id,
         last_id: query.last_id,
+        limit: query.limit,
         requester_id,
     };
     let tracks_page = tracks_client
@@ -474,7 +480,7 @@ async fn get_listening_history(
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
     let tracks = tracks_page.tracks;
-    let last_id = (!tracks.is_empty()).then_some(tracks_page.last_id);
+    let last_id = tracks_page.last_id;
 
     let users = get_basic_users(
         identity_client,

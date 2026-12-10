@@ -28,12 +28,6 @@ pub struct TogglePlaylistTrackReq {
     pub track_id: i64,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PaginationCursor {
-    pub last_id: Option<i64>,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BasicPlaylistData {

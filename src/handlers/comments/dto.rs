@@ -18,12 +18,6 @@ pub struct UpdateCommentReq {
     pub new_content: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CommentsPageQuery {
-    pub last_id: Option<i64>,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommentData {

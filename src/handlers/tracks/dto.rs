@@ -7,12 +7,6 @@ use crate::{
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PaginationCursor {
-    pub last_id: Option<i64>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct CreateTrackReq {
     pub title: String,
     pub description: Option<String>,

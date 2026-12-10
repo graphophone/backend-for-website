@@ -58,7 +58,7 @@ message GetUserCommentsReq {
 }
 
 message CommentsPage {
-    int64 last_id = 1;
+    optional int64 last_id = 1;
     repeated CommentData comments = 2;
 }
 

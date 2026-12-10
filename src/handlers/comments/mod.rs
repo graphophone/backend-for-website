@@ -15,10 +15,10 @@ use crate::{
     },
     handlers::{
         comments::dto::{
-            CommentData, CommentLikeData, CommentsPage, CommentsPageQuery, CreateCommentReq,
-            UpdateCommentReq,
+            CommentData, CommentLikeData, CommentsPage, CreateCommentReq, UpdateCommentReq,
         },
         error::HandlerError,
+        pagination::PageQuery,
         tracks::get_basic_tracks,
         user::get_basic_users,
     },
@@ -29,8 +29,6 @@ use crate::{
 };
 
 pub mod dto;
-
-const COMMENTS_LIMIT: i64 = 10;
 
 #[derive(Clone)]
 struct CommentsState {
@@ -122,7 +120,7 @@ async fn toggle_comment_like(
 async fn get_track_comments(
     State(state): State<CommentsState>,
     Path(track_id): Path<i64>,
-    Query(query): Query<CommentsPageQuery>,
+    Query(query): Query<PageQuery>,
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
     let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
@@ -131,7 +129,7 @@ async fn get_track_comments(
     let req = social_grpc::GetTrackCommentsReq {
         track_id,
         last_id: query.last_id,
-        limit: COMMENTS_LIMIT,
+        limit: query.limit,
         requester_id,
     };
 
@@ -141,7 +139,7 @@ async fn get_track_comments(
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 
-    let last_id = (!comments_page.comments.is_empty()).then_some(comments_page.last_id);
+    let last_id = comments_page.last_id;
     let user_ids = comments_page
         .comments
         .iter()
@@ -163,48 +161,56 @@ async fn get_track_comments(
     Ok(Json(CommentsPage { comments, last_id }).into_response())
 }
 
-#[axum::debug_handler]
-async fn get_user_comments(
-    State(state): State<CommentsState>,
-    Path(user_id): Path<i64>,
-    Query(query): Query<CommentsPageQuery>,
-    cookies: CookieManager,
-) -> Result<Response, HandlerError> {
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
-    let mut comments_client = state.comments_client;
+pub async fn get_user_comments_page(
+    mut comments_client: CommentsClient,
+    tracks_client: TracksClient,
+    req: social_grpc::GetUserCommentsReq,
+) -> Result<CommentsPage, tonic::Status> {
+    let requester_id = req.requester_id;
+    let comments_page = comments_client.get_user_comments(req).await?.into_inner();
+    let last_id = comments_page.last_id;
+    if comments_page.comments.is_empty() {
+        return Ok(CommentsPage {
+            comments: Vec::new(),
+            last_id,
+        });
+    }
 
-    let req = social_grpc::GetUserCommentsReq {
-        user_id,
-        last_id: query.last_id,
-        limit: COMMENTS_LIMIT,
-        requester_id,
-    };
-
-    let comments_page = comments_client
-        .get_user_comments(req)
-        .await
-        .map_err(|_| HandlerError::InternalError)?
-        .into_inner();
-
-    let last_id = (!comments_page.comments.is_empty()).then_some(comments_page.last_id);
     let track_ids = comments_page.comments.iter().map(|v| v.track_id).collect();
-    let tracks = get_basic_tracks(state.tracks_client, track_ids, requester_id)
-        .await
-        .ok();
-
+    let tracks = get_basic_tracks(tracks_client, track_ids, requester_id).await?;
     let comments = comments_page
         .comments
         .into_iter()
         .filter_map(|v| {
-            let track = match &tracks {
-                Some(tracks) => Some(tracks.get(&v.track_id)?.clone()),
-                None => None,
-            };
-            Some(CommentData::new(v, None, track))
+            let track = tracks.get(&v.track_id)?.clone();
+            Some(CommentData::new(v, None, Some(track)))
         })
         .collect();
 
-    Ok(Json(CommentsPage { comments, last_id }).into_response())
+    Ok(CommentsPage { comments, last_id })
+}
+
+#[axum::debug_handler]
+async fn get_user_comments(
+    State(state): State<CommentsState>,
+    Path(user_id): Path<i64>,
+    Query(query): Query<PageQuery>,
+    cookies: CookieManager,
+) -> Result<Response, HandlerError> {
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+
+    let req = social_grpc::GetUserCommentsReq {
+        user_id,
+        last_id: query.last_id,
+        limit: query.limit,
+        requester_id,
+    };
+
+    let page = get_user_comments_page(state.comments_client, state.tracks_client, req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?;
+
+    Ok(Json(page).into_response())
 }
 
 pub fn create_comments_router(

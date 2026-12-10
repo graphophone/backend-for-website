@@ -1,12 +1,6 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::clients::catalog::catalog_grpc;
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchQuery {
-    pub search_token: String,
-}
 
 #[derive(Serialize)]
 pub struct CategoryData {
@@ -21,4 +15,11 @@ impl From<catalog_grpc::CategoryData> for CategoryData {
             name: category.name,
         }
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoriesPage {
+    pub categories: Vec<CategoryData>,
+    pub last_id: Option<i64>,
 }
