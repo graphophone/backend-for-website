@@ -46,6 +46,7 @@ pub struct BasicPlaylistData {
     pub like_count: i64,
     pub is_liked: bool,
     pub is_visible: bool,
+    pub created_at: i64,
 }
 
 impl BasicPlaylistData {
@@ -60,6 +61,7 @@ impl BasicPlaylistData {
             like_count: playlist.like_count,
             is_liked: playlist.is_liked,
             is_visible: playlist.is_visible,
+            created_at: playlist.created_at,
         }
     }
 }

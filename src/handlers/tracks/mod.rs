@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
@@ -40,6 +42,28 @@ struct TracksState {
     pub likes_client: LikesClient,
     pub identity_client: IdentityClient,
     pub auth_client: AuthClient,
+}
+
+pub async fn get_basic_tracks(
+    mut tracks_client: TracksClient,
+    track_ids: Vec<i64>,
+    requester_id: Option<i64>,
+) -> Result<HashMap<i64, BasicTrackData>, tonic::Status> {
+    let req = catalog_grpc::GetBasicTracksReq {
+        track_ids,
+        requester_id,
+    };
+
+    let tracks = tracks_client
+        .get_basic_tracks(req)
+        .await?
+        .into_inner()
+        .tracks
+        .into_iter()
+        .map(|v| (v.id, BasicTrackData::new(v, None)))
+        .collect();
+
+    Ok(tracks)
 }
 
 async fn create_track(

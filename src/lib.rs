@@ -59,6 +59,9 @@ pub async fn run(conf: config::Config) -> Result<()> {
                 auth_client.clone(),
                 identity_client.clone(),
                 follows_client.clone(),
+                tracks_client.clone(),
+                playlists_client.clone(),
+                comments_client.clone(),
             ),
         )
         .nest("/categories", create_categories_router(categories_client))

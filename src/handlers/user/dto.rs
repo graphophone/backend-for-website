@@ -1,6 +1,6 @@
 use crate::{
     clients::{identity::identity_grpc, social::social_grpc},
-    util::password::validate_password,
+    util::{password::validate_password, user_actions::RecentAction},
 };
 use serde::{Deserialize, Serialize};
 use validator::Validate;
@@ -161,4 +161,21 @@ pub struct FollowsPage {
 pub struct SearchUsersPage {
     pub users: Vec<FollowData>,
     pub last_id: Option<i64>,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentActionQuery {
+    pub last_tracks_id: Option<i64>,
+    pub last_playlists_id: Option<i64>,
+    pub last_comments_id: Option<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentActionsPage {
+    pub last_tracks_id: Option<i64>,
+    pub last_playlists_id: Option<i64>,
+    pub last_comments_id: Option<i64>,
+    pub actions: Vec<RecentAction>,
 }

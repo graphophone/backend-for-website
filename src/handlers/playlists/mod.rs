@@ -35,7 +35,7 @@ use crate::{
     },
 };
 
-mod dto;
+pub mod dto;
 
 #[derive(Clone)]
 struct PlaylistsState {
@@ -330,8 +330,7 @@ async fn get_playlist_tracks(
 
     let last_id = (!tracks.is_empty()).then_some(track_page.last_id);
 
-    Ok(Json(PlaylistTrackPage { tracks, last_id })
-    .into_response())
+    Ok(Json(PlaylistTrackPage { tracks, last_id }).into_response())
 }
 
 #[axum::debug_handler]

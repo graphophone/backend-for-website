@@ -96,6 +96,7 @@ pub struct BasicTrackData {
     pub is_liked: bool,
     pub is_visible: bool,
     pub uploader: Option<BasicUserData>,
+    pub created_at: i64,
 }
 
 impl BasicTrackData {
@@ -111,6 +112,7 @@ impl BasicTrackData {
             is_liked: track.is_liked,
             is_visible: track.is_visible,
             uploader,
+            created_at: track.created_at,
         }
     }
 }

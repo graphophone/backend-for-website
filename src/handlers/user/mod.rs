@@ -1,22 +1,30 @@
-use std::collections::HashMap;
+use std::{cmp::Reverse, collections::HashMap};
 
 use crate::{
     clients::{
         auth::AuthClient,
+        catalog::catalog_grpc,
+        comments::CommentsClient,
         follows::FollowsClient,
         identity::{IdentityClient, identity_grpc},
+        playlists::PlaylistsClient,
         social::social_grpc,
+        tracks::TracksClient,
     },
     handlers::{
+        comments::dto::CommentData,
         error::HandlerError,
+        playlists::dto::BasicPlaylistData,
         search::SearchPageQuery,
+        tracks::{dto::BasicTrackData, get_basic_tracks},
         user::dto::{
             BasicUserData, FollowData, FollowsCountData, FollowsPage, FollowsPageQuery,
-            FullUserData, ImageTypeQuery, SearchUsersPage, UpdatePasswordReq, UpdateUserReq,
-            UserFollowData,
+            FullUserData, ImageTypeQuery, RecentActionQuery, RecentActionsPage, SearchUsersPage,
+            UpdatePasswordReq, UpdateUserReq, UserFollowData,
         },
     },
     middleware::auth::{auth_middleware, get_user_id_from_cookies},
+    util::user_actions::RecentAction,
 };
 use axum::{
     Extension, Json, Router,
@@ -33,11 +41,16 @@ use validator::Validate;
 
 pub mod dto;
 
+const RECENT_ACTIONS_LIMIT: i64 = 10;
+
 #[derive(Clone)]
 struct UserState {
     pub auth_client: AuthClient,
     pub identity_client: IdentityClient,
     pub follows_client: FollowsClient,
+    pub tracks_client: TracksClient,
+    pub playlists_client: PlaylistsClient,
+    pub comments_client: CommentsClient,
 }
 
 pub async fn get_basic_users(
@@ -486,14 +499,139 @@ async fn update_password(
     Ok(StatusCode::OK.into_response())
 }
 
+async fn get_recent_user_comments(
+    mut comments_client: CommentsClient,
+    tracks_client: TracksClient,
+    user_id: i64,
+    last_id: Option<i64>,
+    requester_id: Option<i64>,
+) -> Result<(Vec<CommentData>, Option<i64>), tonic::Status> {
+    let req = social_grpc::GetUserCommentsReq {
+        user_id,
+        last_id,
+        limit: RECENT_ACTIONS_LIMIT,
+        requester_id,
+    };
+    let page = comments_client.get_user_comments(req).await?.into_inner();
+    if page.comments.is_empty() {
+        return Ok((vec![], last_id));
+    }
+
+    let track_ids = page.comments.iter().map(|v| v.track_id).collect();
+    let tracks = get_basic_tracks(tracks_client, track_ids, requester_id).await?;
+    let comments: Vec<CommentData> = page
+        .comments
+        .into_iter()
+        .filter_map(|v| {
+            let track = tracks.get(&v.track_id)?.clone();
+            Some(CommentData::new(v, None, Some(track)))
+        })
+        .collect();
+
+    let last_id = if comments.is_empty() {
+        Some(page.last_id)
+    } else {
+        last_id
+    };
+    Ok((comments, last_id))
+}
+
+#[axum::debug_handler]
+async fn get_recent_user_actions(
+    State(state): State<UserState>,
+    cookies: CookieManager,
+    Path(user_id): Path<i64>,
+    Query(query): Query<RecentActionQuery>,
+) -> Result<Response, HandlerError> {
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let mut identity_client = state.identity_client;
+    let mut tracks_client = state.tracks_client;
+    let mut playlists_client = state.playlists_client;
+
+    let tracks_req = catalog_grpc::RecentActionsReq {
+        user_id,
+        last_id: query.last_tracks_id,
+        limit: RECENT_ACTIONS_LIMIT,
+        requester_id,
+    };
+    let playlists_req = catalog_grpc::RecentActionsReq {
+        user_id,
+        last_id: query.last_playlists_id,
+        limit: RECENT_ACTIONS_LIMIT,
+        requester_id,
+    };
+    let comments_fut = get_recent_user_comments(
+        state.comments_client,
+        tracks_client.clone(),
+        user_id,
+        query.last_comments_id,
+        requester_id,
+    );
+    let (track_page, playlist_page, comment_page) = tokio::join!(
+        tracks_client.get_recent_user_tracks(tracks_req),
+        playlists_client.get_recent_user_playlists(playlists_req),
+        comments_fut,
+    );
+    let (comments, mut last_comments_id) = comment_page.unwrap_or((vec![], query.last_comments_id));
+
+    let user = identity_client
+        .get_basic_user(identity_grpc::UserId { user_id })
+        .await
+        .ok()
+        .map(|v| BasicUserData::from(v.into_inner()));
+
+    let tracks = track_page
+        .map(|v| v.into_inner().tracks)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|v| RecentAction::TrackUpload(BasicTrackData::new(v, user.clone())));
+    let playlists = playlist_page
+        .map(|v| v.into_inner().playlists)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|v| RecentAction::PlaylistCreation(BasicPlaylistData::new(v, user.clone())));
+    let comments = comments.into_iter().map(|v| {
+        RecentAction::CommentCreation(CommentData {
+            commenter: user.clone(),
+            ..v
+        })
+    });
+
+    let mut actions: Vec<RecentAction> = tracks.chain(playlists).chain(comments).collect();
+    actions.sort_by_key(|v| Reverse(v.get_created_at()));
+    actions.truncate(RECENT_ACTIONS_LIMIT as usize);
+
+    let mut last_tracks_id = query.last_tracks_id;
+    let mut last_playlists_id = query.last_playlists_id;
+    for action in &actions {
+        match action {
+            RecentAction::TrackUpload(track) => last_tracks_id = Some(track.id),
+            RecentAction::PlaylistCreation(playlist) => last_playlists_id = Some(playlist.id),
+            RecentAction::CommentCreation(comment) => last_comments_id = Some(comment.comment_id),
+        }
+    }
+
+    Ok(Json(RecentActionsPage {
+        last_tracks_id,
+        last_playlists_id,
+        last_comments_id,
+        actions,
+    })
+    .into_response())
+}
+
 pub fn create_user_router(
     auth_client: AuthClient,
     identity_client: IdentityClient,
     follows_client: FollowsClient,
+    tracks_client: TracksClient,
+    playlists_client: PlaylistsClient,
+    comments_client: CommentsClient,
 ) -> Router {
     Router::new()
         .route("/search", get(search_users))
         .route("/{user_id}", get(get_user))
+        .route("/{user_id}/recent", get(get_recent_user_actions))
         .route("/{user_id}/followings", get(get_user_followings))
         .route("/{user_id}/followers", get(get_user_followers))
         .route("/{user_id}/follows-count", get(get_user_follows_count))
@@ -514,6 +652,9 @@ pub fn create_user_router(
             auth_client,
             identity_client,
             follows_client,
+            tracks_client,
+            playlists_client,
+            comments_client,
         })
         .layer(CookieLayer::strict())
 }

@@ -21,7 +21,7 @@ pub struct UpdateCommentReq {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommentsPageQuery {
-    pub page_number: i64,
+    pub last_id: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -57,8 +57,8 @@ impl CommentData {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommentsPage {
-    pub total_pages: i64,
     pub comments: Vec<CommentData>,
+    pub last_id: Option<i64>,
 }
 
 #[derive(Serialize)]

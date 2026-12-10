@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
@@ -12,8 +10,8 @@ use axum_cookie::{CookieLayer, CookieManager};
 
 use crate::{
     clients::{
-        auth::AuthClient, catalog::catalog_grpc, comments::CommentsClient,
-        identity::IdentityClient, social::social_grpc, tracks::TracksClient,
+        auth::AuthClient, comments::CommentsClient, identity::IdentityClient, social::social_grpc,
+        tracks::TracksClient,
     },
     handlers::{
         comments::dto::{
@@ -21,7 +19,7 @@ use crate::{
             UpdateCommentReq,
         },
         error::HandlerError,
-        tracks::dto::BasicTrackData,
+        tracks::get_basic_tracks,
         user::get_basic_users,
     },
     middleware::{
@@ -31,6 +29,8 @@ use crate::{
 };
 
 pub mod dto;
+
+const COMMENTS_LIMIT: i64 = 10;
 
 #[derive(Clone)]
 struct CommentsState {
@@ -130,7 +130,8 @@ async fn get_track_comments(
 
     let req = social_grpc::GetTrackCommentsReq {
         track_id,
-        page_number: query.page_number,
+        last_id: query.last_id,
+        limit: COMMENTS_LIMIT,
         requester_id,
     };
 
@@ -140,6 +141,7 @@ async fn get_track_comments(
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 
+    let last_id = (!comments_page.comments.is_empty()).then_some(comments_page.last_id);
     let user_ids = comments_page
         .comments
         .iter()
@@ -158,11 +160,7 @@ async fn get_track_comments(
         })
         .collect();
 
-    Ok(Json(CommentsPage {
-        total_pages: comments_page.total_pages,
-        comments,
-    })
-    .into_response())
+    Ok(Json(CommentsPage { comments, last_id }).into_response())
 }
 
 #[axum::debug_handler]
@@ -174,11 +172,11 @@ async fn get_user_comments(
 ) -> Result<Response, HandlerError> {
     let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
     let mut comments_client = state.comments_client;
-    let mut tracks_client = state.tracks_client;
 
     let req = social_grpc::GetUserCommentsReq {
         user_id,
-        page_number: query.page_number,
+        last_id: query.last_id,
+        limit: COMMENTS_LIMIT,
         requester_id,
     };
 
@@ -188,39 +186,25 @@ async fn get_user_comments(
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 
+    let last_id = (!comments_page.comments.is_empty()).then_some(comments_page.last_id);
     let track_ids = comments_page.comments.iter().map(|v| v.track_id).collect();
-    let req = catalog_grpc::GetBasicTracksReq {
-        track_ids,
-        requester_id,
-    };
-
-    let tracks = match tracks_client.get_basic_tracks(req).await {
-        Ok(v) => Some(
-            v.into_inner()
-                .tracks
-                .into_iter()
-                .map(|v| (v.id, BasicTrackData::new(v, None)))
-                .collect::<HashMap<_, _>>(),
-        ),
-        Err(_) => None,
-    };
+    let tracks = get_basic_tracks(state.tracks_client, track_ids, requester_id)
+        .await
+        .ok();
 
     let comments = comments_page
         .comments
         .into_iter()
-        .map(|v| {
-            let track = tracks
-                .as_ref()
-                .and_then(|tracks| tracks.get(&v.track_id).cloned());
-            CommentData::new(v, None, track)
+        .filter_map(|v| {
+            let track = match &tracks {
+                Some(tracks) => Some(tracks.get(&v.track_id)?.clone()),
+                None => None,
+            };
+            Some(CommentData::new(v, None, track))
         })
         .collect();
 
-    Ok(Json(CommentsPage {
-        total_pages: comments_page.total_pages,
-        comments,
-    })
-    .into_response())
+    Ok(Json(CommentsPage { comments, last_id }).into_response())
 }
 
 pub fn create_comments_router(
