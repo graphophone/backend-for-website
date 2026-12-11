@@ -23,6 +23,8 @@ pub enum RecentActionData {
 pub struct RecentAction {
     pub id: i64,
     pub created_at: i64,
+    #[serde(skip)]
+    pub user_id: i64,
     pub user: Option<BasicUserData>,
     #[serde(flatten)]
     pub data: RecentActionData,

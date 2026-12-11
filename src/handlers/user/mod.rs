@@ -25,8 +25,9 @@ use crate::{
             dto::RecentActionsPage,
             merge_recent_actions,
             sources::{
-                get_recent_user_comments, get_recent_user_follows, get_recent_user_playlist_likes,
-                get_recent_user_playlists, get_recent_user_track_likes, get_recent_user_tracks,
+                get_recent_playlists, get_recent_tracks, get_recent_user_comments,
+                get_recent_user_follows, get_recent_user_playlist_likes,
+                get_recent_user_track_likes,
             },
         },
     },
@@ -443,6 +444,45 @@ async fn search_users(
 }
 
 #[axum::debug_handler]
+async fn get_trending_users(
+    State(state): State<UserState>,
+    Query(LimitQuery { limit }): Query<LimitQuery>,
+    cookies: CookieManager,
+) -> Result<Response, HandlerError> {
+    let mut follows_client = state.follows_client;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+
+    let req = social_grpc::GetTrendingUsersReq {
+        limit,
+        requester_id,
+    };
+
+    let trending_users = follows_client
+        .get_trending_users(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner()
+        .users;
+
+    let user_ids = trending_users.iter().map(|v| v.user_id).collect();
+    let mut users = get_basic_users(state.identity_client, user_ids)
+        .await
+        .map_err(|_| HandlerError::InternalError)?;
+
+    let users: Vec<FollowData> = trending_users
+        .into_iter()
+        .filter_map(|v| {
+            Some(FollowData {
+                user: users.remove(&v.user_id)?,
+                follows_count: v.follows_count.map(FollowsCountData::from),
+            })
+        })
+        .collect();
+
+    Ok(Json(users).into_response())
+}
+
+#[axum::debug_handler]
 async fn delete_me(
     State(state): State<UserState>,
     Extension(user_id): Extension<i64>,
@@ -516,7 +556,7 @@ async fn get_recent_user_actions(
         .and_then(|mut users| users.remove(&user_id));
 
     let recent_req = |last_id| catalog_grpc::RecentActionsReq {
-        user_id,
+        user_ids: vec![user_id],
         last_id,
         limit,
         requester_id,
@@ -541,12 +581,12 @@ async fn get_recent_user_actions(
     };
 
     let (tracks, playlists, comments, track_likes, playlist_likes, follows) = tokio::join!(
-        get_recent_user_tracks(
+        get_recent_tracks(
             state.tracks_client.clone(),
             recent_req(cursor.last_tracks_id),
             user.clone(),
         ),
-        get_recent_user_playlists(
+        get_recent_playlists(
             state.playlists_client,
             recent_req(cursor.last_playlists_id),
             user.clone(),
@@ -555,26 +595,19 @@ async fn get_recent_user_actions(
             state.comments_client,
             state.tracks_client,
             comments_req,
-            user.clone(),
+            user,
         ),
         get_recent_user_track_likes(
             state.likes_client.clone(),
             identity_client.clone(),
             liked_req(cursor.last_track_likes_id),
-            user.clone(),
         ),
         get_recent_user_playlist_likes(
             state.likes_client,
             identity_client.clone(),
             liked_req(cursor.last_playlist_likes_id),
-            user.clone(),
         ),
-        get_recent_user_follows(
-            state.follows_client,
-            identity_client,
-            follows_req,
-            user.clone(),
-        ),
+        get_recent_user_follows(state.follows_client, identity_client, follows_req),
     );
 
     let merged = merge_recent_actions(
@@ -607,6 +640,7 @@ pub fn create_user_router(
 ) -> Router {
     Router::new()
         .route("/search", get(search_users))
+        .route("/trending", get(get_trending_users))
         .route("/{user_id}", get(get_user))
         .route("/{user_id}/recent", get(get_recent_user_actions))
         .route("/{user_id}/followings", get(get_user_followings))

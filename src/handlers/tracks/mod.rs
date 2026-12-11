@@ -21,7 +21,7 @@ use crate::{
     },
     handlers::{
         error::HandlerError,
-        pagination::PageQuery,
+        pagination::{LimitQuery, PageQuery},
         search::SearchPageQuery,
         tracks::dto::{
             BasicTrackData, BasicTrackPage, CreateTrackReq, FullTrackData, LikeData, UpdateTrackReq,
@@ -64,6 +64,24 @@ pub async fn get_basic_tracks(
         .collect();
 
     Ok(tracks)
+}
+
+async fn to_tracks_data(
+    tracks: Vec<catalog_grpc::BasicTrackData>,
+    identity_client: IdentityClient,
+) -> Vec<BasicTrackData> {
+    let user_ids = tracks.iter().map(|v| v.uploader_id).collect();
+    let users = get_basic_users(identity_client, user_ids).await.ok();
+
+    tracks
+        .into_iter()
+        .map(|track| {
+            let uploader = users
+                .as_ref()
+                .and_then(|users| users.get(&track.uploader_id).cloned());
+            BasicTrackData::new(track, uploader)
+        })
+        .collect()
 }
 
 async fn create_track(
@@ -399,6 +417,49 @@ async fn search_tracks(
 }
 
 #[axum::debug_handler]
+async fn get_trending_tracks(
+    State(state): State<TracksState>,
+    cookies: CookieManager,
+    Query(LimitQuery { limit }): Query<LimitQuery>,
+) -> Result<Response, HandlerError> {
+    let mut tracks_client = state.tracks_client;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+
+    let req = catalog_grpc::TrendingReq {
+        limit,
+        requester_id,
+    };
+
+    let tracks = tracks_client
+        .get_trending_tracks(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner()
+        .tracks;
+
+    Ok(Json(to_tracks_data(tracks, state.identity_client).await).into_response())
+}
+
+#[axum::debug_handler]
+async fn get_recommended_tracks(
+    State(state): State<TracksState>,
+    Extension(user_id): Extension<i64>,
+    Query(LimitQuery { limit }): Query<LimitQuery>,
+) -> Result<Response, HandlerError> {
+    let mut tracks_client = state.tracks_client;
+    let req = catalog_grpc::GetRecommendedTracksReq { user_id, limit };
+
+    let tracks = tracks_client
+        .get_recommended_tracks(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner()
+        .tracks;
+
+    Ok(Json(to_tracks_data(tracks, state.identity_client).await).into_response())
+}
+
+#[axum::debug_handler]
 async fn toggle_track_like(
     State(mut likes_client): State<LikesClient>,
     Extension(user_id): Extension<i64>,
@@ -523,10 +584,16 @@ pub fn create_tracks_router(
     Router::new()
         .route("/listening-history/{user_id}", get(get_listening_history))
         .route("/search", get(search_tracks))
+        .route("/trending", get(get_trending_tracks))
         .route("/{track_id}", get(get_full_track))
         .route("/{track_id}/play", post(request_play))
         .route("/user/{user_id}", get(get_user_tracks))
         .route("/user/{user_id}/liked", get(get_user_liked_tracks))
+        .merge(
+            Router::new()
+                .route("/recommended", get(get_recommended_tracks))
+                .layer(from_fn_with_state(auth_client.clone(), auth_middleware)),
+        )
         .with_state(TracksState {
             tracks_client: tracks_client.clone(),
             likes_client: likes_client.clone(),

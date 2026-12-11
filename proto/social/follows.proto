@@ -10,6 +10,41 @@ service Follows {
     rpc GetFollowers(GetFollowsReq) returns (FollowsPage);
     rpc GetFollowings(GetFollowsReq) returns (FollowsPage);
     rpc GetRecentUserFollows(GetFollowsReq) returns (FollowsPage);
+    rpc GetRecentFollowingsFollows(GetFollowsReq) returns (RecentFollowsPage);
+    rpc GetFollowingsIds(GetFollowingsIdsReq) returns (FollowingsIds);
+    rpc GetTrendingUsers(GetTrendingUsersReq) returns (TrendingUsersData);
+}
+
+message GetFollowingsIdsReq {
+    int64 user_id = 1;
+}
+
+message FollowingsIds {
+    repeated int64 user_ids = 1;
+}
+
+message GetTrendingUsersReq {
+    int64 limit = 1;
+    optional int64 requester_id = 2;
+}
+
+message TrendingUserData {
+    int64 user_id = 1;
+    FollowsCountData follows_count = 2;
+}
+
+message TrendingUsersData {
+    repeated TrendingUserData users = 1;
+}
+
+message RecentFollowData {
+    int64 follower_id = 1;
+    FollowData follow = 2;
+}
+
+message RecentFollowsPage {
+    optional int64 last_id = 1;
+    repeated RecentFollowData follows = 2;
 }
 
 message GetFollowsCountReq {

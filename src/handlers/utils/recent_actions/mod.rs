@@ -2,7 +2,14 @@ use std::collections::VecDeque;
 
 use tonic::Status;
 
-use crate::handlers::{error::HandlerError, utils::recent_actions::dto::RecentAction};
+use crate::{
+    clients::identity::IdentityClient,
+    handlers::{
+        error::HandlerError,
+        user::get_basic_users,
+        utils::recent_actions::dto::{RecentAction, RecentActionData},
+    },
+};
 
 pub mod dto;
 pub mod sources;
@@ -58,4 +65,21 @@ pub fn merge_recent_actions(
         return Err(HandlerError::InternalError);
     }
     Ok(MergedRecentActions { actions, is_ended })
+}
+
+pub async fn set_actions_users(identity_client: IdentityClient, actions: &mut [RecentAction]) {
+    let user_ids = actions.iter().map(|v| v.user_id).collect();
+    let users = get_basic_users(identity_client, user_ids)
+        .await
+        .unwrap_or_default();
+
+    for action in actions {
+        let user = users.get(&action.user_id);
+        match &mut action.data {
+            RecentActionData::TrackUpload(track) => track.uploader = user.cloned(),
+            RecentActionData::PlaylistCreation(playlist) => playlist.uploader = user.cloned(),
+            _ => {}
+        }
+        action.user = user.cloned();
+    }
 }

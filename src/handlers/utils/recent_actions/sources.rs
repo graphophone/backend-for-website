@@ -21,15 +21,12 @@ use crate::{
     },
 };
 
-pub async fn get_recent_user_tracks(
+pub async fn get_recent_tracks(
     mut tracks_client: TracksClient,
     req: catalog_grpc::RecentActionsReq,
-    user: Option<BasicUserData>,
+    uploader: Option<BasicUserData>,
 ) -> Result<RecentActionsSource, Status> {
-    let page = tracks_client
-        .get_recent_user_tracks(req)
-        .await?
-        .into_inner();
+    let page = tracks_client.get_recent_tracks(req).await?.into_inner();
 
     let actions = page
         .tracks
@@ -37,8 +34,9 @@ pub async fn get_recent_user_tracks(
         .map(|track| RecentAction {
             id: track.id,
             created_at: track.created_at,
-            user: user.clone(),
-            data: RecentActionData::TrackUpload(BasicTrackData::new(track, user.clone())),
+            user_id: track.uploader_id,
+            user: None,
+            data: RecentActionData::TrackUpload(BasicTrackData::new(track, uploader.clone())),
         })
         .collect();
 
@@ -48,13 +46,13 @@ pub async fn get_recent_user_tracks(
     })
 }
 
-pub async fn get_recent_user_playlists(
+pub async fn get_recent_playlists(
     mut playlists_client: PlaylistsClient,
     req: catalog_grpc::RecentActionsReq,
-    user: Option<BasicUserData>,
+    uploader: Option<BasicUserData>,
 ) -> Result<RecentActionsSource, Status> {
     let page = playlists_client
-        .get_recent_user_playlists(req)
+        .get_recent_playlists(req)
         .await?
         .into_inner();
 
@@ -64,10 +62,11 @@ pub async fn get_recent_user_playlists(
         .map(|playlist| RecentAction {
             id: playlist.id,
             created_at: playlist.created_at,
-            user: user.clone(),
+            user_id: playlist.uploader_id,
+            user: None,
             data: RecentActionData::PlaylistCreation(BasicPlaylistData::new(
                 playlist,
-                user.clone(),
+                uploader.clone(),
             )),
         })
         .collect();
@@ -82,8 +81,9 @@ pub async fn get_recent_user_comments(
     comments_client: CommentsClient,
     tracks_client: TracksClient,
     req: social_grpc::GetUserCommentsReq,
-    user: Option<BasicUserData>,
+    commenter: Option<BasicUserData>,
 ) -> Result<RecentActionsSource, Status> {
+    let user_id = req.user_id;
     let page = get_user_comments_page(comments_client, tracks_client, req).await?;
 
     let actions = page
@@ -92,9 +92,10 @@ pub async fn get_recent_user_comments(
         .map(|comment| RecentAction {
             id: comment.comment_id,
             created_at: comment.created_at,
-            user: user.clone(),
+            user_id,
+            user: None,
             data: RecentActionData::CommentCreation(CommentData {
-                commenter: user.clone(),
+                commenter: commenter.clone(),
                 ..comment
             }),
         })
@@ -110,8 +111,8 @@ pub async fn get_recent_user_track_likes(
     mut likes_client: LikesClient,
     identity_client: IdentityClient,
     req: catalog_grpc::GetUserLikedReq,
-    user: Option<BasicUserData>,
 ) -> Result<RecentActionsSource, Status> {
+    let user_id = req.user_id;
     let page = likes_client.get_user_liked_tracks(req).await?.into_inner();
     let uploader_ids = page
         .tracks
@@ -131,7 +132,8 @@ pub async fn get_recent_user_track_likes(
             Some(RecentAction {
                 id: liked_track.like_id,
                 created_at: liked_track.liked_at,
-                user: user.clone(),
+                user_id,
+                user: None,
                 data: RecentActionData::TrackLike(BasicTrackData::new(track, uploader)),
             })
         })
@@ -147,8 +149,8 @@ pub async fn get_recent_user_playlist_likes(
     mut likes_client: LikesClient,
     identity_client: IdentityClient,
     req: catalog_grpc::GetUserLikedReq,
-    user: Option<BasicUserData>,
 ) -> Result<RecentActionsSource, Status> {
+    let user_id = req.user_id;
     let page = likes_client
         .get_user_liked_playlists(req)
         .await?
@@ -171,7 +173,8 @@ pub async fn get_recent_user_playlist_likes(
             Some(RecentAction {
                 id: liked_playlist.like_id,
                 created_at: liked_playlist.liked_at,
-                user: user.clone(),
+                user_id,
+                user: None,
                 data: RecentActionData::PlaylistLike(BasicPlaylistData::new(playlist, uploader)),
             })
         })
@@ -187,8 +190,8 @@ pub async fn get_recent_user_follows(
     mut follows_client: FollowsClient,
     identity_client: IdentityClient,
     req: social_grpc::GetFollowsReq,
-    user: Option<BasicUserData>,
 ) -> Result<RecentActionsSource, Status> {
+    let user_id = req.user_id;
     let page = follows_client
         .get_recent_user_follows(req)
         .await?
@@ -204,7 +207,46 @@ pub async fn get_recent_user_follows(
             Some(RecentAction {
                 id: follow.follow_id,
                 created_at: follow.created_at,
-                user: user.clone(),
+                user_id,
+                user: None,
+                data: RecentActionData::Follow(FollowData::new(follow, followee)),
+            })
+        })
+        .collect();
+
+    Ok(RecentActionsSource {
+        actions,
+        last_id: page.last_id,
+    })
+}
+
+pub async fn get_recent_followings_follows(
+    mut follows_client: FollowsClient,
+    identity_client: IdentityClient,
+    req: social_grpc::GetFollowsReq,
+) -> Result<RecentActionsSource, Status> {
+    let page = follows_client
+        .get_recent_followings_follows(req)
+        .await?
+        .into_inner();
+    let followee_ids = page
+        .follows
+        .iter()
+        .filter_map(|v| Some(v.follow.as_ref()?.user_id))
+        .collect();
+    let followees = get_basic_users(identity_client, followee_ids).await?;
+
+    let actions = page
+        .follows
+        .into_iter()
+        .filter_map(|recent_follow| {
+            let follow = recent_follow.follow?;
+            let followee = followees.get(&follow.user_id)?.clone();
+            Some(RecentAction {
+                id: follow.follow_id,
+                created_at: follow.created_at,
+                user_id: recent_follow.follower_id,
+                user: None,
                 data: RecentActionData::Follow(FollowData::new(follow, followee)),
             })
         })

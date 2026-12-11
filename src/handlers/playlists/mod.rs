@@ -19,7 +19,7 @@ use crate::{
     },
     handlers::{
         error::HandlerError,
-        pagination::PageQuery,
+        pagination::{LimitQuery, PageQuery},
         playlists::dto::{
             BasicPlaylistData, BasicPlaylistPage, CreatePlaylistReq, PlaylistForTrackData,
             PlaylistMembershipData, PlaylistTrackPage, TogglePlaylistTrackReq, UpdatePlaylistReq,
@@ -242,6 +242,30 @@ async fn search_playlists(
 }
 
 #[axum::debug_handler]
+async fn get_trending_playlists(
+    State(state): State<PlaylistsState>,
+    Query(LimitQuery { limit }): Query<LimitQuery>,
+    cookies: CookieManager,
+) -> Result<Response, HandlerError> {
+    let mut playlists_client = state.playlists_client;
+    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+
+    let req = catalog_grpc::TrendingReq {
+        limit,
+        requester_id,
+    };
+
+    let playlists = playlists_client
+        .get_trending_playlists(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner()
+        .playlists;
+
+    Ok(Json(to_playlists_data(playlists, state.identity_client).await).into_response())
+}
+
+#[axum::debug_handler]
 async fn get_user_liked_playlists(
     State(state): State<PlaylistsState>,
     Path(user_id): Path<i64>,
@@ -376,6 +400,7 @@ pub fn create_playlists_router(
 ) -> Router {
     Router::new()
         .route("/search", get(search_playlists))
+        .route("/trending", get(get_trending_playlists))
         .route("/user/{user_id}", get(get_user_playlists))
         .route("/user/{user_id}/liked", get(get_user_liked_playlists))
         .route("/{playlist_id}/tracks", get(get_playlist_tracks))

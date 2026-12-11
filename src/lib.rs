@@ -8,8 +8,8 @@ use crate::{
     },
     handlers::{
         auth::create_auth_router, categories::create_categories_router,
-        comments::create_comments_router, playlists::create_playlists_router,
-        tracks::create_tracks_router, user::create_user_router,
+        comments::create_comments_router, feed::create_feed_router,
+        playlists::create_playlists_router, tracks::create_tracks_router, user::create_user_router,
     },
 };
 use anyhow::Result;
@@ -63,6 +63,16 @@ pub async fn run(conf: config::Config) -> Result<()> {
                 playlists_client.clone(),
                 comments_client.clone(),
                 likes_client.clone(),
+            ),
+        )
+        .nest(
+            "/feed",
+            create_feed_router(
+                auth_client.clone(),
+                identity_client.clone(),
+                follows_client,
+                tracks_client.clone(),
+                playlists_client.clone(),
             ),
         )
         .nest("/categories", create_categories_router(categories_client))
