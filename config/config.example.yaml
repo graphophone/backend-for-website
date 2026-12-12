@@ -4,5 +4,6 @@ services:
   social: "http://host.docker.internal:7987"
 
 auth:
+  jwt_secret: "my jwt secret"
   access_token_expiration_time: 15min
   refresh_token_expiration_time: 168h

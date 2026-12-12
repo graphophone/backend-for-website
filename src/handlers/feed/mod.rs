@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::{
     Extension, Json, Router,
     extract::{Query, State},
@@ -9,7 +11,7 @@ use axum_cookie::CookieLayer;
 
 use crate::{
     clients::{
-        auth::AuthClient, catalog::catalog_grpc, follows::FollowsClient, identity::IdentityClient,
+        catalog::catalog_grpc, follows::FollowsClient, identity::IdentityClient,
         playlists::PlaylistsClient, social::social_grpc, tracks::TracksClient,
     },
     handlers::{
@@ -23,6 +25,7 @@ use crate::{
         },
     },
     middleware::auth::auth_middleware,
+    util::access_token::AccessTokenDecoder,
 };
 
 pub mod dto;
@@ -93,7 +96,7 @@ async fn get_feed(
 }
 
 pub fn create_feed_router(
-    auth_client: AuthClient,
+    access_token_decoder: Arc<AccessTokenDecoder>,
     identity_client: IdentityClient,
     follows_client: FollowsClient,
     tracks_client: TracksClient,
@@ -101,7 +104,7 @@ pub fn create_feed_router(
 ) -> Router {
     Router::new()
         .route("/", get(get_feed))
-        .layer(from_fn_with_state(auth_client, auth_middleware))
+        .layer(from_fn_with_state(access_token_decoder, auth_middleware))
         .with_state(FeedState {
             identity_client,
             follows_client,

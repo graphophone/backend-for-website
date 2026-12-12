@@ -28,6 +28,7 @@ pub struct ServicesConfig {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthConfig {
+    pub jwt_secret: String,
     #[serde(deserialize_with = "parse_duration")]
     pub access_token_expiration_time: Duration,
     #[serde(deserialize_with = "parse_duration")]

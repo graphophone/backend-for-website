@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::{
     extract::{Request, State},
     middleware::Next,
@@ -6,36 +8,31 @@ use axum::{
 use axum_cookie::CookieManager;
 
 use crate::{
-    clients::auth::{self, AuthClient},
     handlers::error::HandlerError,
-    util::cookie::extract_access_token,
+    util::{access_token::AccessTokenDecoder, cookie::extract_access_token},
 };
 
-pub async fn get_user_id_from_cookies(
-    mut auth_client: AuthClient,
-    cookies: CookieManager,
+pub fn get_user_id_from_cookies(
+    access_token_decoder: &AccessTokenDecoder,
+    cookies: &CookieManager,
 ) -> Option<i64> {
-    let access_token = match extract_access_token(&cookies) {
+    let access_token = match extract_access_token(cookies) {
         Ok(v) => v,
         Err(_) => return None,
     };
 
-    let extract_req = auth::auth_grpc::AccessToken { access_token };
-    let claims = match auth_client.extract_user_id(extract_req).await {
-        Ok(v) => v.into_inner(),
-        Err(_) => return None,
-    };
-
-    Some(claims.user_id)
+    access_token_decoder
+        .decode(&access_token)
+        .map(|claims| claims.sub)
 }
 
 pub async fn auth_middleware(
-    State(auth_client): State<AuthClient>,
+    State(access_token_decoder): State<Arc<AccessTokenDecoder>>,
     cookies: CookieManager,
     mut req: Request,
     next: Next,
 ) -> Result<Response, HandlerError> {
-    let user_id = match get_user_id_from_cookies(auth_client, cookies).await {
+    let user_id = match get_user_id_from_cookies(&access_token_decoder, &cookies) {
         Some(v) => v,
         None => return Err(HandlerError::Unauthorized),
     };

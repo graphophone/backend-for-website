@@ -11,6 +11,7 @@ use crate::{
         comments::create_comments_router, feed::create_feed_router,
         playlists::create_playlists_router, tracks::create_tracks_router, user::create_user_router,
     },
+    util::access_token::AccessTokenDecoder,
 };
 use anyhow::Result;
 use axum::{
@@ -42,6 +43,7 @@ pub async fn run(conf: config::Config) -> Result<()> {
     let comments_client = CommentsClient::build(conf.services.social.clone()).await?;
     let playlists_client = PlaylistsClient::build(conf.services.catalog.clone()).await?;
 
+    let access_token_decoder = Arc::new(AccessTokenDecoder::new(&conf.auth.jwt_secret));
     let auth_conf = Arc::new(conf.auth);
 
     let router = Router::new()
@@ -49,14 +51,14 @@ pub async fn run(conf: config::Config) -> Result<()> {
             "/auth",
             create_auth_router(
                 identity_client.clone(),
-                auth_client.clone(),
+                auth_client,
                 Arc::clone(&auth_conf),
             ),
         )
         .nest(
             "/users",
             create_user_router(
-                auth_client.clone(),
+                Arc::clone(&access_token_decoder),
                 identity_client.clone(),
                 follows_client.clone(),
                 tracks_client.clone(),
@@ -68,7 +70,7 @@ pub async fn run(conf: config::Config) -> Result<()> {
         .nest(
             "/feed",
             create_feed_router(
-                auth_client.clone(),
+                Arc::clone(&access_token_decoder),
                 identity_client.clone(),
                 follows_client,
                 tracks_client.clone(),
@@ -82,14 +84,14 @@ pub async fn run(conf: config::Config) -> Result<()> {
                 tracks_client.clone(),
                 likes_client.clone(),
                 identity_client.clone(),
-                auth_client.clone(),
+                Arc::clone(&access_token_decoder),
             ),
         )
         .nest(
             "/comments",
             create_comments_router(
                 comments_client,
-                auth_client.clone(),
+                Arc::clone(&access_token_decoder),
                 identity_client.clone(),
                 tracks_client.clone(),
             ),
@@ -100,7 +102,7 @@ pub async fn run(conf: config::Config) -> Result<()> {
                 playlists_client,
                 likes_client,
                 identity_client.clone(),
-                auth_client.clone(),
+                access_token_decoder,
             ),
         )
         .route(

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
@@ -11,7 +13,6 @@ use validator::Validate;
 
 use crate::{
     clients::{
-        auth::AuthClient,
         catalog::catalog_grpc,
         identity::{IdentityClient, identity_grpc},
         likes::LikesClient,
@@ -32,6 +33,7 @@ use crate::{
         auth::{auth_middleware, get_user_id_from_cookies},
         owner::playlist_owner_middleware,
     },
+    util::access_token::AccessTokenDecoder,
 };
 
 pub mod dto;
@@ -41,7 +43,7 @@ struct PlaylistsState {
     pub playlists_client: PlaylistsClient,
     pub likes_client: LikesClient,
     pub identity_client: IdentityClient,
-    pub auth_client: AuthClient,
+    pub access_token_decoder: Arc<AccessTokenDecoder>,
 }
 
 async fn to_playlists_data(
@@ -185,7 +187,7 @@ async fn get_user_playlists(
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
     let mut playlists_client = state.playlists_client;
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::GetUserPlaylistsReq {
         user_id,
@@ -220,7 +222,7 @@ async fn search_playlists(
         .into_response());
     };
     let mut playlists_client = state.playlists_client;
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::SearchReq {
         search_token: search_token.to_string(),
@@ -248,7 +250,7 @@ async fn get_trending_playlists(
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
     let mut playlists_client = state.playlists_client;
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::TrendingReq {
         limit,
@@ -273,7 +275,7 @@ async fn get_user_liked_playlists(
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
     let mut likes_client = state.likes_client;
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::GetUserLikedReq {
         user_id,
@@ -327,9 +329,8 @@ async fn get_playlist_tracks(
     Query(query): Query<PageQuery>,
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
-    let auth_client = state.auth_client;
     let mut playlists_client = state.playlists_client;
-    let requester_id = get_user_id_from_cookies(auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::GetPlaylistTracksReq {
         playlist_id,
@@ -370,7 +371,7 @@ async fn get_playlist(
 ) -> Result<Response, HandlerError> {
     let mut playlists_client = state.playlists_client;
     let mut identity_client = state.identity_client;
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let playlist = playlists_client
         .get_basic_playlist(catalog_grpc::GetPlaylistReq {
@@ -396,7 +397,7 @@ pub fn create_playlists_router(
     playlists_client: PlaylistsClient,
     likes_client: LikesClient,
     identity_client: IdentityClient,
-    auth_client: AuthClient,
+    access_token_decoder: Arc<AccessTokenDecoder>,
 ) -> Router {
     Router::new()
         .route("/search", get(search_playlists))
@@ -423,13 +424,13 @@ pub fn create_playlists_router(
                             playlist_owner_middleware,
                         )),
                 )
-                .layer(from_fn_with_state(auth_client.clone(), auth_middleware)),
+                .layer(from_fn_with_state(access_token_decoder.clone(), auth_middleware)),
         )
         .with_state(PlaylistsState {
             playlists_client,
             likes_client,
             identity_client,
-            auth_client,
+            access_token_decoder,
         })
         .layer(CookieLayer::strict())
 }

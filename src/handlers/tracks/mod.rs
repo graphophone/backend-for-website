@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use axum::{
     Extension, Json, Router,
@@ -13,7 +13,6 @@ use tonic::Code;
 
 use crate::{
     clients::{
-        auth::AuthClient,
         catalog::catalog_grpc::{self},
         identity::{IdentityClient, identity_grpc},
         likes::LikesClient,
@@ -32,6 +31,7 @@ use crate::{
         auth::{auth_middleware, get_user_id_from_cookies},
         owner::track_owner_middleware,
     },
+    util::access_token::AccessTokenDecoder,
 };
 
 pub mod dto;
@@ -41,7 +41,7 @@ struct TracksState {
     pub tracks_client: TracksClient,
     pub likes_client: LikesClient,
     pub identity_client: IdentityClient,
-    pub auth_client: AuthClient,
+    pub access_token_decoder: Arc<AccessTokenDecoder>,
 }
 
 pub async fn get_basic_tracks(
@@ -178,11 +178,10 @@ async fn get_full_track(
     cookies: CookieManager,
     Path(track_id): Path<i64>,
 ) -> Result<Response, HandlerError> {
-    let auth_client = state.auth_client;
     let mut tracks_client = state.tracks_client;
     let mut identity_client = state.identity_client;
 
-    let requester_id = get_user_id_from_cookies(auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::GetFullTrackReq {
         track_id,
@@ -280,11 +279,10 @@ async fn get_user_tracks(
     Path(user_id): Path<i64>,
     Query(query): Query<PageQuery>,
 ) -> Result<Response, HandlerError> {
-    let auth_client = state.auth_client;
     let mut tracks_client = state.tracks_client;
     let mut identity_client = state.identity_client;
 
-    let requester_id = get_user_id_from_cookies(auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::GetUserTracksReq {
         user_id,
@@ -332,7 +330,7 @@ async fn get_user_liked_tracks(
     Query(query): Query<PageQuery>,
 ) -> Result<Response, HandlerError> {
     let mut likes_client = state.likes_client;
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::GetUserLikedReq {
         user_id,
@@ -383,7 +381,7 @@ async fn search_tracks(
         .into_response());
     };
     let mut tracks_client = state.tracks_client;
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::SearchReq {
         search_token: search_token.to_string(),
@@ -423,7 +421,7 @@ async fn get_trending_tracks(
     Query(LimitQuery { limit }): Query<LimitQuery>,
 ) -> Result<Response, HandlerError> {
     let mut tracks_client = state.tracks_client;
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::TrendingReq {
         limit,
@@ -480,7 +478,7 @@ async fn request_play(
     Path(track_id): Path<i64>,
 ) -> Result<Response, HandlerError> {
     let mut tracks_client = state.tracks_client;
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::TrackPlayReq {
         track_id,
@@ -526,8 +524,7 @@ async fn get_listening_history(
 ) -> Result<Response, HandlerError> {
     let mut tracks_client = state.tracks_client;
     let identity_client = state.identity_client;
-    let auth_client = state.auth_client;
-    let requester_id = get_user_id_from_cookies(auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = catalog_grpc::GetListeningHistoryReq {
         user_id,
@@ -579,7 +576,7 @@ pub fn create_tracks_router(
     tracks_client: TracksClient,
     likes_client: LikesClient,
     identity_client: IdentityClient,
-    auth_client: AuthClient,
+    access_token_decoder: Arc<AccessTokenDecoder>,
 ) -> Router {
     Router::new()
         .route("/listening-history/{user_id}", get(get_listening_history))
@@ -592,19 +589,19 @@ pub fn create_tracks_router(
         .merge(
             Router::new()
                 .route("/recommended", get(get_recommended_tracks))
-                .layer(from_fn_with_state(auth_client.clone(), auth_middleware)),
+                .layer(from_fn_with_state(access_token_decoder.clone(), auth_middleware)),
         )
         .with_state(TracksState {
             tracks_client: tracks_client.clone(),
             likes_client: likes_client.clone(),
             identity_client: identity_client.clone(),
-            auth_client: auth_client.clone(),
+            access_token_decoder: access_token_decoder.clone(),
         })
         .merge(
             Router::new()
                 .route("/{track_id}/like", patch(toggle_track_like))
                 .with_state(likes_client)
-                .layer(from_fn_with_state(auth_client.clone(), auth_middleware)),
+                .layer(from_fn_with_state(access_token_decoder.clone(), auth_middleware)),
         )
         .merge(
             Router::new()
@@ -637,7 +634,7 @@ pub fn create_tracks_router(
                         )),
                 )
                 .with_state(tracks_client.clone())
-                .layer(from_fn_with_state(auth_client, auth_middleware)),
+                .layer(from_fn_with_state(access_token_decoder, auth_middleware)),
         )
         .layer(CookieLayer::strict())
 }

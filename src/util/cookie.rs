@@ -1,3 +1,4 @@
+use std::time::Duration;
 use axum_cookie::{CookieManager, cookie::{Cookie, cookie::SameSite}};
 
 use crate::config::AuthConfig;
@@ -24,26 +25,21 @@ pub fn add_token_cookies(
     (access_token, refresh_token): (String, String),
     auth_conf: &AuthConfig,
 ) {
-    let cookie = Cookie::builder(ACCESS_TOKEN_KEY, access_token)
-        .path("/")
-        .max_age(auth_conf.access_token_expiration_time)
-        .http_only(true)
-        .secure(false)
-        .same_site(SameSite::Lax)
-        .build();
-    cookies.set(cookie);
-
-    let cookie = Cookie::builder(REFRESH_TOKEN_KEY, refresh_token)
-        .path("/")
-        .max_age(auth_conf.refresh_token_expiration_time)
-        .http_only(true)
-        .secure(false)
-        .same_site(SameSite::Lax)
-        .build();
-    cookies.set(cookie);
+    cookies.set(token_cookie(ACCESS_TOKEN_KEY, access_token, auth_conf.access_token_expiration_time));
+    cookies.set(token_cookie(REFRESH_TOKEN_KEY, refresh_token, auth_conf.refresh_token_expiration_time));
 }
 
 pub fn remove_token_cookies(cookies: &CookieManager) {
-    cookies.remove(ACCESS_TOKEN_KEY);
-    cookies.remove(REFRESH_TOKEN_KEY);
+    cookies.set(token_cookie(ACCESS_TOKEN_KEY, String::new(), Duration::ZERO));
+    cookies.set(token_cookie(REFRESH_TOKEN_KEY, String::new(), Duration::ZERO));
+}
+
+fn token_cookie(name: &'static str, value: String, max_age: Duration) -> Cookie<'static> {
+    Cookie::builder(name, value)
+        .path("/")
+        .max_age(max_age)
+        .http_only(true)
+        .secure(false)
+        .same_site(SameSite::Lax)
+        .build()
 }

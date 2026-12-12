@@ -1,8 +1,7 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     clients::{
-        auth::AuthClient,
         catalog::catalog_grpc,
         comments::CommentsClient,
         follows::FollowsClient,
@@ -32,6 +31,7 @@ use crate::{
         },
     },
     middleware::auth::{auth_middleware, get_user_id_from_cookies},
+    util::access_token::AccessTokenDecoder,
 };
 use axum::{
     Extension, Json, Router,
@@ -50,7 +50,7 @@ pub mod dto;
 
 #[derive(Clone)]
 struct UserState {
-    pub auth_client: AuthClient,
+    pub access_token_decoder: Arc<AccessTokenDecoder>,
     pub identity_client: IdentityClient,
     pub follows_client: FollowsClient,
     pub tracks_client: TracksClient,
@@ -86,7 +86,7 @@ async fn get_user_follows_count(
     State(state): State<UserState>,
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
     let mut follows_client = state.follows_client;
 
     let req = social_grpc::GetFollowsCountReq {
@@ -322,7 +322,7 @@ async fn get_user_followings(
     Query(query): Query<PageQuery>,
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
     let mut follows_client = state.follows_client;
 
     let req = social_grpc::GetFollowsReq {
@@ -353,7 +353,7 @@ async fn get_user_followers(
     Query(query): Query<PageQuery>,
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
     let mut follows_client = state.follows_client;
 
     let req = social_grpc::GetFollowsReq {
@@ -413,7 +413,7 @@ async fn search_users(
         .into_response());
     };
     let mut identity_client = state.identity_client;
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = identity_grpc::SearchUsersReq {
         search_token: search_token.to_string(),
@@ -450,7 +450,7 @@ async fn get_trending_users(
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
     let mut follows_client = state.follows_client;
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = social_grpc::GetTrendingUsersReq {
         limit,
@@ -547,7 +547,7 @@ async fn get_recent_user_actions(
     Query(LimitQuery { limit }): Query<LimitQuery>,
     Query(mut cursor): Query<RecentUserActionsCursor>,
 ) -> Result<Response, HandlerError> {
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
     let identity_client = state.identity_client;
 
     let user = get_basic_users(identity_client.clone(), vec![user_id])
@@ -630,7 +630,7 @@ async fn get_recent_user_actions(
 }
 
 pub fn create_user_router(
-    auth_client: AuthClient,
+    access_token_decoder: Arc<AccessTokenDecoder>,
     identity_client: IdentityClient,
     follows_client: FollowsClient,
     tracks_client: TracksClient,
@@ -657,10 +657,10 @@ pub fn create_user_router(
                 .route("/notify-upload-image", patch(notify_upload_image))
                 .route("/remove-image", delete(remove_image))
                 .route("/{user_id}/follow", patch(toggle_follow))
-                .layer(from_fn_with_state(auth_client.clone(), auth_middleware)),
+                .layer(from_fn_with_state(access_token_decoder.clone(), auth_middleware)),
         )
         .with_state(UserState {
-            auth_client,
+            access_token_decoder,
             identity_client,
             follows_client,
             tracks_client,

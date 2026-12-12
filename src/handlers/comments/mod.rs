@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
@@ -10,7 +12,7 @@ use axum_cookie::{CookieLayer, CookieManager};
 
 use crate::{
     clients::{
-        auth::AuthClient, comments::CommentsClient, identity::IdentityClient, social::social_grpc,
+        comments::CommentsClient, identity::IdentityClient, social::social_grpc,
         tracks::TracksClient,
     },
     handlers::{
@@ -26,6 +28,7 @@ use crate::{
         auth::{auth_middleware, get_user_id_from_cookies},
         owner::comment_owner_middleware,
     },
+    util::access_token::AccessTokenDecoder,
 };
 
 pub mod dto;
@@ -33,7 +36,7 @@ pub mod dto;
 #[derive(Clone)]
 struct CommentsState {
     pub comments_client: CommentsClient,
-    pub auth_client: AuthClient,
+    pub access_token_decoder: Arc<AccessTokenDecoder>,
     pub identity_client: IdentityClient,
     pub tracks_client: TracksClient,
 }
@@ -123,7 +126,7 @@ async fn get_track_comments(
     Query(query): Query<PageQuery>,
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
     let mut comments_client = state.comments_client;
 
     let req = social_grpc::GetTrackCommentsReq {
@@ -197,7 +200,7 @@ async fn get_user_comments(
     Query(query): Query<PageQuery>,
     cookies: CookieManager,
 ) -> Result<Response, HandlerError> {
-    let requester_id = get_user_id_from_cookies(state.auth_client, cookies).await;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
     let req = social_grpc::GetUserCommentsReq {
         user_id,
@@ -215,7 +218,7 @@ async fn get_user_comments(
 
 pub fn create_comments_router(
     comments_client: CommentsClient,
-    auth_client: AuthClient,
+    access_token_decoder: Arc<AccessTokenDecoder>,
     identity_client: IdentityClient,
     tracks_client: TracksClient,
 ) -> Router {
@@ -235,11 +238,11 @@ pub fn create_comments_router(
                             comment_owner_middleware,
                         )),
                 )
-                .layer(from_fn_with_state(auth_client.clone(), auth_middleware)),
+                .layer(from_fn_with_state(access_token_decoder.clone(), auth_middleware)),
         )
         .with_state(CommentsState {
             comments_client,
-            auth_client,
+            access_token_decoder,
             identity_client,
             tracks_client,
         })
