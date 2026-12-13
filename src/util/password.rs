@@ -28,7 +28,7 @@ pub fn validate_password(password: &str) -> Result<(), ValidationError> {
             "Password must have at least one digit",
         ));
     }
-    if !regex!(".*[$&+,:;=?@#|'<>.^*()%!-].*").is_match(password) {
+    if password.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err(ValidationError::new(
             "Password must have at least one special character",
         ));

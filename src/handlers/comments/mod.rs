@@ -23,6 +23,7 @@ use crate::{
         pagination::PageQuery,
         tracks::get_basic_tracks,
         user::get_basic_users,
+        utils::validation::validate_body,
     },
     middleware::{
         auth::{auth_middleware, get_user_id_from_cookies},
@@ -41,12 +42,29 @@ struct CommentsState {
     pub tracks_client: TracksClient,
 }
 
+async fn check_track_visible(
+    tracks_client: TracksClient,
+    track_id: i64,
+    requester_id: Option<i64>,
+) -> Result<(), HandlerError> {
+    let tracks = get_basic_tracks(tracks_client, vec![track_id], requester_id)
+        .await
+        .map_err(|_| HandlerError::InternalError)?;
+    if !tracks.contains_key(&track_id) {
+        return Err(HandlerError::NotFound);
+    }
+    Ok(())
+}
+
 #[axum::debug_handler]
 async fn create_comment(
     State(state): State<CommentsState>,
     Extension(user_id): Extension<i64>,
     Json(body): Json<CreateCommentReq>,
 ) -> Result<Response, HandlerError> {
+    validate_body(&body)?;
+    check_track_visible(state.tracks_client, body.track_id, Some(user_id)).await?;
+
     let req = social_grpc::CreateCommentReq {
         track_id: body.track_id,
         user_id,
@@ -84,6 +102,8 @@ async fn update_comment(
     Path(comment_id): Path<i64>,
     Json(body): Json<UpdateCommentReq>,
 ) -> Result<Response, HandlerError> {
+    validate_body(&body)?;
+
     let req = social_grpc::UpdateCommentReq {
         comment_id,
         new_content: body.new_content,
@@ -136,9 +156,13 @@ async fn get_track_comments(
         requester_id,
     };
 
-    let comments_page = comments_client
-        .get_track_comments(req)
-        .await
+    let (track_check, comments_page) = tokio::join!(
+        check_track_visible(state.tracks_client, track_id, requester_id),
+        comments_client.get_track_comments(req),
+    );
+    track_check?;
+
+    let comments_page = comments_page
         .map_err(|_| HandlerError::InternalError)?
         .into_inner();
 

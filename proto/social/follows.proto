@@ -6,6 +6,7 @@ import "social_types.proto";
 
 service Follows {
     rpc GetFollowsCount(GetFollowsCountReq) returns (FollowsCountData);
+    rpc GetFollowsCounts(GetFollowsCountsReq) returns (UsersFollowsCountData);
     rpc ToggleFollow(ToggleFollowReq) returns (UserFollowData);
     rpc GetFollowers(GetFollowsReq) returns (FollowsPage);
     rpc GetFollowings(GetFollowsReq) returns (FollowsPage);
@@ -50,6 +51,20 @@ message RecentFollowsPage {
 message GetFollowsCountReq {
     int64 user_id = 1;
     optional int64 requester_id = 2;
+}
+
+message GetFollowsCountsReq {
+    repeated int64 user_ids = 1;
+    optional int64 requester_id = 2;
+}
+
+message UserFollowsCountData {
+    int64 user_id = 1;
+    FollowsCountData follows_count = 2;
+}
+
+message UsersFollowsCountData {
+    repeated UserFollowsCountData users = 1;
 }
 
 message FollowsCountData {

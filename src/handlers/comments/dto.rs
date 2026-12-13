@@ -1,20 +1,23 @@
 use serde::{Deserialize, Serialize};
+use validator::Validate;
 
 use crate::{
     clients::social::social_grpc,
     handlers::{tracks::dto::BasicTrackData, user::dto::BasicUserData},
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateCommentReq {
     pub track_id: i64,
+    #[validate(length(min = 1, max = 360))]
     pub content: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCommentReq {
+    #[validate(length(min = 1, max = 360))]
     pub new_content: String,
 }
 

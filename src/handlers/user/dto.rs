@@ -1,5 +1,6 @@
 use crate::{
     clients::{identity::identity_grpc, social::social_grpc},
+    handlers::utils::validation::validate_image_mime_type,
     util::password::validate_password,
 };
 use serde::{Deserialize, Serialize};
@@ -106,14 +107,19 @@ impl FollowData {
 #[derive(Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateUserReq {
-    #[validate(length(min = 1, max = 16))]
+    #[validate(length(min = 3, max = 16))]
     pub username: String,
     #[validate(email)]
     pub email: String,
+    #[validate(length(max = 16))]
     pub first_name: Option<String>,
+    #[validate(length(max = 16))]
     pub last_name: Option<String>,
+    #[validate(length(max = 360))]
     pub bio: Option<String>,
+    #[validate(length(max = 24))]
     pub country: Option<String>,
+    #[validate(length(max = 24))]
     pub city: Option<String>,
 }
 
@@ -125,9 +131,10 @@ pub struct UpdatePasswordReq {
     pub new_password: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadImageReq {
+    #[validate(custom(function = "validate_image_mime_type"))]
     pub mime_type: String,
 }
 

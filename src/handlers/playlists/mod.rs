@@ -9,7 +9,7 @@ use axum::{
     routing::{delete, get, patch, post},
 };
 use axum_cookie::{CookieLayer, CookieManager};
-use validator::Validate;
+use tonic::Code;
 
 use crate::{
     clients::{
@@ -28,6 +28,7 @@ use crate::{
         search::{SearchPageQuery, SearchQuery},
         tracks::dto::{BasicTrackData, LikeData},
         user::{dto::BasicUserData, get_basic_users},
+        utils::validation::validate_body,
     },
     middleware::{
         auth::{auth_middleware, get_user_id_from_cookies},
@@ -70,8 +71,7 @@ async fn create_playlist(
     Extension(uploader_id): Extension<i64>,
     Json(body): Json<CreatePlaylistReq>,
 ) -> Result<Response, HandlerError> {
-    body.validate()
-        .map_err(|_| HandlerError::BadRequest("name length is invalid".to_string()))?;
+    validate_body(&body)?;
 
     let mut playlists_client = state.playlists_client;
 
@@ -113,8 +113,7 @@ async fn update_playlist(
     Path(playlist_id): Path<i64>,
     Json(body): Json<UpdatePlaylistReq>,
 ) -> Result<Response, HandlerError> {
-    body.validate()
-        .map_err(|_| HandlerError::BadRequest("invalid name length".to_string()))?;
+    validate_body(&body)?;
 
     let mut playlists_client = state.playlists_client;
     let req = catalog_grpc::UpdatePlaylistReq {
@@ -393,6 +392,27 @@ async fn get_playlist(
     Ok(Json(BasicPlaylistData::new(playlist, uploader)).into_response())
 }
 
+#[axum::debug_handler]
+async fn request_play(
+    State(state): State<PlaylistsState>,
+    Path(playlist_id): Path<i64>,
+    cookies: CookieManager,
+) -> Result<Response, HandlerError> {
+    let mut playlists_client = state.playlists_client;
+    let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
+
+    let req = catalog_grpc::PlaylistPlayReq {
+        playlist_id,
+        requester_id,
+    };
+
+    match playlists_client.register_playlist_play(req).await {
+        Ok(_) => Ok(StatusCode::OK.into_response()),
+        Err(e) if e.code() == Code::NotFound => Err(HandlerError::NotFound),
+        Err(_) => Err(HandlerError::InternalError),
+    }
+}
+
 pub fn create_playlists_router(
     playlists_client: PlaylistsClient,
     likes_client: LikesClient,
@@ -406,6 +426,7 @@ pub fn create_playlists_router(
         .route("/user/{user_id}/liked", get(get_user_liked_playlists))
         .route("/{playlist_id}/tracks", get(get_playlist_tracks))
         .route("/{playlist_id}", get(get_playlist))
+        .route("/{playlist_id}/play", post(request_play))
         .merge(
             Router::new()
                 .merge(

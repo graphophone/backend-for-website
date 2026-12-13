@@ -11,12 +11,14 @@ pub struct LoginReq {
 #[derive(Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct SignUpReq {
-    #[validate(length(min = 1, max = 16))]
+    #[validate(length(min = 3, max = 16))]
     pub username: String,
     #[validate(email)]
     pub email: String,
     #[validate(custom(function = "validate_password"))]
     pub password: String,
+    #[validate(length(max = 16))]
     pub first_name: Option<String>,
+    #[validate(length(max = 16))]
     pub last_name: Option<String>,
 }

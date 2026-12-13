@@ -26,6 +26,7 @@ use crate::{
             BasicTrackData, BasicTrackPage, CreateTrackReq, FullTrackData, LikeData, UpdateTrackReq,
         },
         user::{dto::BasicUserData, get_basic_users},
+        utils::validation::validate_body,
     },
     middleware::{
         auth::{auth_middleware, get_user_id_from_cookies},
@@ -89,6 +90,8 @@ async fn create_track(
     Extension(user_id): Extension<i64>,
     Json(body): Json<CreateTrackReq>,
 ) -> Result<Response, HandlerError> {
+    validate_body(&body)?;
+
     let req = catalog_grpc::CreateTrackReq {
         title: body.title,
         description: body.description,
@@ -107,8 +110,10 @@ async fn create_track(
 async fn request_upload_thumbnail(
     State(mut tracks_client): State<TracksClient>,
     Path(track_id): Path<i64>,
-    Json(body): Json<dto::UploadAssetReq>,
+    Json(body): Json<dto::UploadImageReq>,
 ) -> Result<Response, HandlerError> {
+    validate_body(&body)?;
+
     let req = catalog_grpc::UploadAssetReq {
         track_id,
         mime_type: body.mime_type,
@@ -189,18 +194,9 @@ async fn get_full_track(
     };
     let track = match tracks_client.get_full_track(req).await {
         Ok(v) => v.into_inner(),
+        Err(e) if e.code() == Code::NotFound => return Err(HandlerError::NotFound),
         Err(_) => return Err(HandlerError::InternalError),
     };
-
-    if track.upload_status != "uploaded" {
-        if let Some(user_id) = requester_id {
-            if track.uploader_id != user_id {
-                return Err(HandlerError::Unauthorized);
-            }
-        } else {
-            return Err(HandlerError::Unauthorized);
-        }
-    }
 
     let req = identity_grpc::UserId {
         user_id: track.uploader_id,
@@ -297,26 +293,16 @@ async fn get_user_tracks(
     };
 
     let last_id = track_page.last_id;
-    let is_owner = match requester_id {
-        Some(v) => v == user_id,
-        None => false,
-    };
-
-    let tracks = track_page.tracks;
     let uploader = identity_client
         .get_basic_user(identity_grpc::UserId { user_id })
         .await
         .ok()
         .map(|v| BasicUserData::from(v.into_inner()));
 
-    let tracks = tracks
+    let tracks = track_page
+        .tracks
         .into_iter()
-        .filter_map(|track| {
-            if !is_owner && track.upload_status != "uploaded" {
-                return None;
-            }
-            Some(BasicTrackData::new(track, uploader.clone()))
-        })
+        .map(|track| BasicTrackData::new(track, uploader.clone()))
         .collect();
 
     Ok(Json(BasicTrackPage { tracks, last_id }).into_response())
@@ -500,6 +486,8 @@ async fn update_track(
     Path(track_id): Path<i64>,
     Json(body): Json<UpdateTrackReq>,
 ) -> Result<Response, HandlerError> {
+    validate_body(&body)?;
+
     let req = catalog_grpc::UpdateTrackReq {
         track_id,
         title: body.title,

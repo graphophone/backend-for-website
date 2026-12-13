@@ -1,15 +1,22 @@
 use serde::{Deserialize, Serialize};
+use validator::Validate;
 
 use crate::{
     clients::catalog::catalog_grpc,
-    handlers::{categories::dto::CategoryData, user::dto::BasicUserData},
+    handlers::{
+        categories::dto::CategoryData, user::dto::BasicUserData,
+        utils::validation::validate_image_mime_type,
+    },
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateTrackReq {
+    #[validate(length(min = 3, max = 64))]
     pub title: String,
+    #[validate(length(max = 360))]
     pub description: Option<String>,
+    #[validate(length(min = 1, max = 3))]
     pub categories_ids: Vec<i64>,
     pub is_visible: bool,
 }
@@ -19,6 +26,13 @@ pub type UpdateTrackReq = CreateTrackReq;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadAssetReq {
+    pub mime_type: String,
+}
+
+#[derive(Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadImageReq {
+    #[validate(custom(function = "validate_image_mime_type"))]
     pub mime_type: String,
 }
 

@@ -2,8 +2,7 @@ use std::sync::Arc;
 use axum::{Json, Router, extract::State, http::StatusCode, response::{IntoResponse, Response}, routing::{delete, patch, post}};
 use axum_cookie::{CookieLayer, CookieManager};
 use tonic::Code;
-use validator::Validate;
-use crate::{clients::{auth::{AuthClient, auth_grpc}, identity::{IdentityClient, identity_grpc}}, config::AuthConfig, handlers::error::HandlerError, util::cookie::{add_token_cookies, extract_refresh_token, remove_token_cookies}};
+use crate::{clients::{auth::{AuthClient, auth_grpc}, identity::{IdentityClient, identity_grpc}}, config::AuthConfig, handlers::{error::HandlerError, utils::validation::validate_body}, util::cookie::{add_token_cookies, extract_refresh_token, remove_token_cookies}};
 
 mod dto;
 
@@ -57,17 +56,7 @@ async fn sign_up(
     let mut identity_client = state.identity_client;
     let mut auth_client = state.auth_client;
 
-    if let Err(e) = body.validate() {
-        let desc = e.field_errors()
-            .into_iter()
-            .next()
-            .unwrap().1
-            .into_iter()
-            .next()
-            .unwrap()
-            .to_string();
-        return Err(HandlerError::BadRequest(desc));
-    }
+    validate_body(&body)?;
 
     let req = identity_grpc::CreateUserReq {
         username: body.username,

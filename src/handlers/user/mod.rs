@@ -20,14 +20,17 @@ use crate::{
             RecentUserActionsCursor, SearchUsersPage, UpdatePasswordReq, UpdateUserReq,
             UserFollowData,
         },
-        utils::recent_actions::{
-            dto::RecentActionsPage,
-            merge_recent_actions,
-            sources::{
-                get_recent_playlists, get_recent_tracks, get_recent_user_comments,
-                get_recent_user_follows, get_recent_user_playlist_likes,
-                get_recent_user_track_likes,
+        utils::{
+            recent_actions::{
+                dto::RecentActionsPage,
+                merge_recent_actions,
+                sources::{
+                    get_recent_playlists, get_recent_tracks, get_recent_user_comments,
+                    get_recent_user_follows, get_recent_user_playlist_likes,
+                    get_recent_user_track_likes,
+                },
             },
+            validation::validate_body,
         },
     },
     middleware::auth::{auth_middleware, get_user_id_from_cookies},
@@ -42,9 +45,7 @@ use axum::{
     routing::{delete, get, patch, put},
 };
 use axum_cookie::{CookieLayer, CookieManager};
-use tokio::task::JoinSet;
 use tonic::Code;
-use validator::Validate;
 
 pub mod dto;
 
@@ -166,6 +167,8 @@ async fn update_me(
     Extension(user_id): Extension<i64>,
     Json(body): Json<UpdateUserReq>,
 ) -> Result<Response, HandlerError> {
+    validate_body(&body)?;
+
     let mut identity_client = state.identity_client;
 
     let req = identity_grpc::UpdateUserReq {
@@ -196,6 +199,8 @@ async fn request_upload_image(
     Extension(user_id): Extension<i64>,
     Json(body): Json<dto::UploadImageReq>,
 ) -> Result<Response, HandlerError> {
+    validate_body(&body)?;
+
     let mut identity_client = state.identity_client;
 
     let req = identity_grpc::UploadImageReq {
@@ -285,6 +290,17 @@ async fn toggle_follow(
     Extension(follower_id): Extension<i64>,
     Path(followee_id): Path<i64>,
 ) -> Result<Response, HandlerError> {
+    if followee_id == follower_id {
+        return Err(HandlerError::BadRequest("can't follow yourself".to_string()));
+    }
+
+    let followees = get_basic_users(state.identity_client, vec![followee_id])
+        .await
+        .map_err(|_| HandlerError::InternalError)?;
+    if !followees.contains_key(&followee_id) {
+        return Err(HandlerError::NotFound);
+    }
+
     let req = social_grpc::ToggleFollowReq {
         followee_id,
         follower_id,
@@ -377,26 +393,29 @@ async fn get_user_followers(
     Ok(Json(FollowsPage { follows, last_id }).into_response())
 }
 
-// TODO: add one batch GetFollowsCounts RPC to social instead of one request per user
 async fn get_follows_counts(
-    follows_client: FollowsClient,
+    mut follows_client: FollowsClient,
     user_ids: Vec<i64>,
     requester_id: Option<i64>,
 ) -> HashMap<i64, FollowsCountData> {
-    let mut requests = JoinSet::new();
-    for user_id in user_ids {
-        let mut follows_client = follows_client.clone();
-        requests.spawn(async move {
-            let req = social_grpc::GetFollowsCountReq {
-                user_id,
-                requester_id,
-            };
-            let follows_count = follows_client.get_follows_count(req).await.ok()?;
-            Some((user_id, FollowsCountData::from(follows_count.into_inner())))
-        });
+    if user_ids.is_empty() {
+        return HashMap::new();
     }
+    let req = social_grpc::GetFollowsCountsReq {
+        user_ids,
+        requester_id,
+    };
 
-    requests.join_all().await.into_iter().flatten().collect()
+    let Ok(follows_counts) = follows_client.get_follows_counts(req).await else {
+        return HashMap::new();
+    };
+
+    follows_counts
+        .into_inner()
+        .users
+        .into_iter()
+        .filter_map(|v| Some((v.user_id, FollowsCountData::from(v.follows_count?))))
+        .collect()
 }
 
 #[axum::debug_handler]
@@ -504,21 +523,9 @@ async fn update_password(
     Extension(user_id): Extension<i64>,
     Json(body): Json<UpdatePasswordReq>,
 ) -> Result<Response, HandlerError> {
-    let mut identity_client = state.identity_client;
+    validate_body(&body)?;
 
-    if let Err(e) = body.validate() {
-        let desc = e
-            .field_errors()
-            .into_iter()
-            .next()
-            .unwrap()
-            .1
-            .into_iter()
-            .next()
-            .unwrap()
-            .to_string();
-        return Err(HandlerError::BadRequest(desc));
-    }
+    let mut identity_client = state.identity_client;
 
     let req = identity_grpc::UpdatePasswordReq {
         user_id,
