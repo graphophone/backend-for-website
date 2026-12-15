@@ -1,0 +1,22 @@
+FROM rust:1.97-alpine3.23 AS build
+WORKDIR /app
+RUN apk add protoc
+
+RUN mkdir src
+RUN echo "fn main() { println!(\"Hello world\"); }" >> src/main.rs
+COPY Cargo.toml .
+COPY Cargo.lock .
+RUN cargo build --release
+
+COPY . .
+RUN cargo build --release
+
+FROM alpine:3.23
+RUN apk add ca-certificates
+
+COPY --from=build /app/target/release/backend-for-website .
+COPY config config
+
+EXPOSE 8080
+
+CMD ["./backend-for-website"]

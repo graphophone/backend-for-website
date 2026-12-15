@@ -109,13 +109,13 @@ async fn create_track(
 #[axum::debug_handler]
 async fn request_upload_thumbnail(
     State(mut tracks_client): State<TracksClient>,
-    Path(track_id): Path<i64>,
+    Extension(user_id): Extension<i64>,
     Json(body): Json<dto::UploadImageReq>,
 ) -> Result<Response, HandlerError> {
     validate_body(&body)?;
 
     let req = catalog_grpc::UploadAssetReq {
-        track_id,
+        user_id,
         mime_type: body.mime_type,
     };
     match tracks_client.upload_thumbnail(req).await {
@@ -142,10 +142,12 @@ async fn request_upload_thumbnail(
 async fn notify_upload_thumbnail(
     State(mut tracks_client): State<TracksClient>,
     Path(track_id): Path<i64>,
+    Extension(user_id): Extension<i64>,
     Json(body): Json<dto::NotifyUploadAssetReq>,
 ) -> Result<Response, HandlerError> {
     let req = catalog_grpc::NotifyUploadAssetReq {
         track_id,
+        user_id,
         asset_id: body.asset_id,
     };
     match tracks_client.notify_upload_thumbnail(req).await {
@@ -213,11 +215,11 @@ async fn get_full_track(
 #[axum::debug_handler]
 async fn request_upload_audio(
     State(mut tracks_client): State<TracksClient>,
-    Path(track_id): Path<i64>,
+    Extension(user_id): Extension<i64>,
     Json(body): Json<dto::UploadAssetReq>,
 ) -> Result<Response, HandlerError> {
     let req = catalog_grpc::UploadAssetReq {
-        track_id,
+        user_id,
         mime_type: body.mime_type,
     };
     match tracks_client.upload_track_audio(req).await {
@@ -244,10 +246,12 @@ async fn request_upload_audio(
 async fn notify_upload_audio(
     State(mut tracks_client): State<TracksClient>,
     Path(track_id): Path<i64>,
+    Extension(user_id): Extension<i64>,
     Json(body): Json<dto::NotifyUploadAssetReq>,
 ) -> Result<Response, HandlerError> {
     let req = catalog_grpc::NotifyUploadAssetReq {
         track_id,
+        user_id,
         asset_id: body.asset_id,
     };
     match tracks_client.notify_upload_track_audio(req).await {
@@ -577,7 +581,10 @@ pub fn create_tracks_router(
         .merge(
             Router::new()
                 .route("/recommended", get(get_recommended_tracks))
-                .layer(from_fn_with_state(access_token_decoder.clone(), auth_middleware)),
+                .layer(from_fn_with_state(
+                    access_token_decoder.clone(),
+                    auth_middleware,
+                )),
         )
         .with_state(TracksState {
             tracks_client: tracks_client.clone(),
@@ -589,7 +596,10 @@ pub fn create_tracks_router(
             Router::new()
                 .route("/{track_id}/like", patch(toggle_track_like))
                 .with_state(likes_client)
-                .layer(from_fn_with_state(access_token_decoder.clone(), auth_middleware)),
+                .layer(from_fn_with_state(
+                    access_token_decoder.clone(),
+                    auth_middleware,
+                )),
         )
         .merge(
             Router::new()

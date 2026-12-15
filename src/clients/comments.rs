@@ -1,10 +1,3 @@
-use crate::clients::social::social_grpc::comments_client;
-use tonic::transport::Channel;
+use crate::clients::{channel::BalancedChannel, social::social_grpc::comments_client};
 
-pub type CommentsClient = comments_client::CommentsClient<Channel>;
-
-impl CommentsClient {
-    pub async fn build(comments_api: String) -> Result<Self, tonic::transport::Error> {
-        comments_client::CommentsClient::connect(comments_api).await
-    }
-}
+pub type CommentsClient = comments_client::CommentsClient<BalancedChannel>;

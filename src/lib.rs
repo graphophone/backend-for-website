@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use crate::{
     clients::{
-        auth::AuthClient, categories::CategoriesClient, comments::CommentsClient,
-        follows::FollowsClient, identity::identity_grpc::identity_client::IdentityClient,
+        auth::AuthClient, categories::CategoriesClient, channel::BalancedChannel,
+        comments::CommentsClient, follows::FollowsClient, identity::IdentityClient,
         likes::LikesClient, playlists::PlaylistsClient, tracks::TracksClient,
     },
     handlers::{
@@ -31,17 +31,26 @@ mod util;
 
 pub async fn run(conf: config::Config) -> Result<()> {
     tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::DEBUG)
+        .with_max_level(if cfg!(debug_assertions) {
+            tracing::Level::DEBUG
+        } else {
+            tracing::Level::INFO
+        })
         .init();
 
-    let auth_client = AuthClient::build(conf.services.auth.clone()).await?;
-    let identity_client = IdentityClient::build(conf.services.identity.clone()).await?;
-    let categories_client = CategoriesClient::build(conf.services.catalog.clone()).await?;
-    let tracks_client = TracksClient::build(conf.services.catalog.clone()).await?;
-    let likes_client = LikesClient::build(conf.services.catalog.clone()).await?;
-    let follows_client = FollowsClient::build(conf.services.social.clone()).await?;
-    let comments_client = CommentsClient::build(conf.services.social.clone()).await?;
-    let playlists_client = PlaylistsClient::build(conf.services.catalog.clone()).await?;
+    let auth_channel = BalancedChannel::build("auth", &conf.services.auth)?;
+    let identity_channel = BalancedChannel::build("identity", &conf.services.identity)?;
+    let catalog_channel = BalancedChannel::build("catalog", &conf.services.catalog)?;
+    let social_channel = BalancedChannel::build("social", &conf.services.social)?;
+
+    let auth_client = AuthClient::new(auth_channel);
+    let identity_client = IdentityClient::new(identity_channel);
+    let categories_client = CategoriesClient::new(catalog_channel.clone());
+    let tracks_client = TracksClient::new(catalog_channel.clone());
+    let likes_client = LikesClient::new(catalog_channel.clone());
+    let playlists_client = PlaylistsClient::new(catalog_channel);
+    let follows_client = FollowsClient::new(social_channel.clone());
+    let comments_client = CommentsClient::new(social_channel);
 
     let access_token_decoder = Arc::new(AccessTokenDecoder::new(&conf.auth.jwt_secret));
     let auth_conf = Arc::new(conf.auth);

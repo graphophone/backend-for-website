@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod catalog;
 pub mod categories;
+pub mod channel;
 pub mod comments;
 pub mod follows;
 pub mod identity;
