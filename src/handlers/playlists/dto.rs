@@ -28,7 +28,7 @@ pub struct TogglePlaylistTrackReq {
     pub track_id: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct BasicPlaylistData {
     pub id: i64,

@@ -19,5 +19,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ],
         &["proto/social"],
     )?;
+    tonic_prost_build::compile_protos("proto/notifications/notifications.proto")?;
     Ok(())
 }

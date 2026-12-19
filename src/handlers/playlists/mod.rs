@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use axum::{
     Extension, Json, Router,
@@ -38,6 +38,28 @@ use crate::{
 };
 
 pub mod dto;
+
+pub async fn get_basic_playlists(
+    mut playlists_client: PlaylistsClient,
+    playlist_ids: Vec<i64>,
+    requester_id: Option<i64>,
+) -> Result<HashMap<i64, BasicPlaylistData>, tonic::Status> {
+    let req = catalog_grpc::GetBasicPlaylistsReq {
+        playlist_ids,
+        requester_id,
+    };
+
+    let playlists = playlists_client
+        .get_basic_playlists(req)
+        .await?
+        .into_inner()
+        .playlists
+        .into_iter()
+        .map(|v| (v.id, BasicPlaylistData::new(v, None)))
+        .collect();
+
+    Ok(playlists)
+}
 
 #[derive(Clone)]
 struct PlaylistsState {

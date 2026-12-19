@@ -2,6 +2,7 @@ services:
   identity: "http://host.docker.internal:9543"
   catalog: "http://host.docker.internal:7878"
   social: "http://host.docker.internal:7987"
+  notifications: "http://host.docker.internal:7988"
 
 auth:
   jwt_secret: "my jwt secret"

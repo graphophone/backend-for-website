@@ -12,8 +12,8 @@ use axum_cookie::{CookieLayer, CookieManager};
 
 use crate::{
     clients::{
-        comments::CommentsClient, identity::IdentityClient, social::social_grpc,
-        tracks::TracksClient,
+        catalog::catalog_grpc, comments::CommentsClient, identity::IdentityClient,
+        social::social_grpc, tracks::TracksClient,
     },
     handlers::{
         comments::dto::{
@@ -43,17 +43,24 @@ struct CommentsState {
 }
 
 async fn check_track_visible(
-    tracks_client: TracksClient,
+    mut tracks_client: TracksClient,
     track_id: i64,
     requester_id: Option<i64>,
-) -> Result<(), HandlerError> {
-    let tracks = get_basic_tracks(tracks_client, vec![track_id], requester_id)
+) -> Result<i64, HandlerError> {
+    let req = catalog_grpc::GetBasicTracksReq {
+        track_ids: vec![track_id],
+        requester_id,
+    };
+    let track = tracks_client
+        .get_basic_tracks(req)
         .await
-        .map_err(|_| HandlerError::InternalError)?;
-    if !tracks.contains_key(&track_id) {
-        return Err(HandlerError::NotFound);
-    }
-    Ok(())
+        .map_err(|_| HandlerError::InternalError)?
+        .into_inner()
+        .tracks
+        .into_iter()
+        .next()
+        .ok_or(HandlerError::NotFound)?;
+    Ok(track.uploader_id)
 }
 
 #[axum::debug_handler]
@@ -63,12 +70,14 @@ async fn create_comment(
     Json(body): Json<CreateCommentReq>,
 ) -> Result<Response, HandlerError> {
     validate_body(&body)?;
-    check_track_visible(state.tracks_client, body.track_id, Some(user_id)).await?;
+    let track_uploader_id =
+        check_track_visible(state.tracks_client, body.track_id, Some(user_id)).await?;
 
     let req = social_grpc::CreateCommentReq {
         track_id: body.track_id,
         user_id,
         content: body.content,
+        track_uploader_id,
     };
     let mut comments_client = state.comments_client;
 

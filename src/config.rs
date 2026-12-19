@@ -23,6 +23,7 @@ pub struct ServicesConfig {
     pub auth: String,
     pub catalog: String,
     pub social: String,
+    pub notifications: String,
 }
 
 #[derive(Debug, Deserialize)]

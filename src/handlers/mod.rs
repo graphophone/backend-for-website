@@ -3,6 +3,7 @@ pub mod categories;
 pub mod comments;
 pub mod error;
 pub mod feed;
+pub mod notifications;
 pub mod pagination;
 pub mod playlists;
 pub mod search;

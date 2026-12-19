@@ -4,12 +4,14 @@ use crate::{
     clients::{
         auth::AuthClient, categories::CategoriesClient, channel::BalancedChannel,
         comments::CommentsClient, follows::FollowsClient, identity::IdentityClient,
-        likes::LikesClient, playlists::PlaylistsClient, tracks::TracksClient,
+        likes::LikesClient, notifications::NotificationsClient, playlists::PlaylistsClient,
+        tracks::TracksClient,
     },
     handlers::{
         auth::create_auth_router, categories::create_categories_router,
         comments::create_comments_router, feed::create_feed_router,
-        playlists::create_playlists_router, tracks::create_tracks_router, user::create_user_router,
+        notifications::create_notifications_router, playlists::create_playlists_router,
+        tracks::create_tracks_router, user::create_user_router,
     },
     util::access_token::AccessTokenDecoder,
 };
@@ -42,6 +44,8 @@ pub async fn run(conf: config::Config) -> Result<()> {
     let identity_channel = BalancedChannel::build("identity", &conf.services.identity)?;
     let catalog_channel = BalancedChannel::build("catalog", &conf.services.catalog)?;
     let social_channel = BalancedChannel::build("social", &conf.services.social)?;
+    let notifications_channel =
+        BalancedChannel::build("notifications", &conf.services.notifications)?;
 
     let auth_client = AuthClient::new(auth_channel);
     let identity_client = IdentityClient::new(identity_channel);
@@ -51,6 +55,7 @@ pub async fn run(conf: config::Config) -> Result<()> {
     let playlists_client = PlaylistsClient::new(catalog_channel);
     let follows_client = FollowsClient::new(social_channel.clone());
     let comments_client = CommentsClient::new(social_channel);
+    let notifications_client = NotificationsClient::new(notifications_channel);
 
     let access_token_decoder = Arc::new(AccessTokenDecoder::new(&conf.auth.jwt_secret));
     let auth_conf = Arc::new(conf.auth);
@@ -103,6 +108,16 @@ pub async fn run(conf: config::Config) -> Result<()> {
                 Arc::clone(&access_token_decoder),
                 identity_client.clone(),
                 tracks_client.clone(),
+            ),
+        )
+        .nest(
+            "/notifications",
+            create_notifications_router(
+                Arc::clone(&access_token_decoder),
+                notifications_client,
+                identity_client.clone(),
+                tracks_client.clone(),
+                playlists_client.clone(),
             ),
         )
         .nest(

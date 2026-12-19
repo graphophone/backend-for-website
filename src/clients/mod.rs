@@ -6,6 +6,7 @@ pub mod comments;
 pub mod follows;
 pub mod identity;
 pub mod likes;
+pub mod notifications;
 pub mod playlists;
 pub mod social;
 pub mod tracks;
