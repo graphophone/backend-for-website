@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use validator::Validate;
 
 use crate::{
-    clients::social::social_grpc,
+    clients::comments::comments_grpc,
     handlers::{tracks::dto::BasicTrackData, user::dto::BasicUserData},
 };
 
@@ -35,7 +35,7 @@ pub struct CommentData {
 
 impl CommentData {
     pub fn new(
-        comment: social_grpc::CommentData,
+        comment: comments_grpc::CommentData,
         commenter: Option<BasicUserData>,
         track: Option<BasicTrackData>,
     ) -> Self {
@@ -64,8 +64,8 @@ pub struct CommentLikeData {
     pub is_liked: bool,
 }
 
-impl From<social_grpc::CommentLikeData> for CommentLikeData {
-    fn from(data: social_grpc::CommentLikeData) -> Self {
+impl From<comments_grpc::CommentLikeData> for CommentLikeData {
+    fn from(data: comments_grpc::CommentLikeData) -> Self {
         CommentLikeData {
             is_liked: data.is_liked,
         }

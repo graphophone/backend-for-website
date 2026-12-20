@@ -22,7 +22,8 @@ pub struct ServicesConfig {
     pub identity: String,
     pub auth: String,
     pub catalog: String,
-    pub social: String,
+    pub follows: String,
+    pub comments: String,
     pub notifications: String,
 }
 

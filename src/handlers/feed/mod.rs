@@ -11,8 +11,11 @@ use axum_cookie::CookieLayer;
 
 use crate::{
     clients::{
-        catalog::catalog_grpc, follows::FollowsClient, identity::IdentityClient,
-        playlists::PlaylistsClient, social::social_grpc, tracks::TracksClient,
+        catalog::catalog_grpc,
+        follows::{FollowsClient, follows_grpc},
+        identity::IdentityClient,
+        playlists::PlaylistsClient,
+        tracks::TracksClient,
     },
     handlers::{
         error::HandlerError,
@@ -49,7 +52,7 @@ async fn get_feed(
     let identity_client = state.identity_client;
 
     let followings_ids = follows_client
-        .get_followings_ids(social_grpc::GetFollowingsIdsReq { user_id })
+        .get_followings_ids(follows_grpc::GetFollowingsIdsReq { user_id })
         .await
         .map_err(|_| HandlerError::InternalError)?
         .into_inner()
@@ -61,7 +64,7 @@ async fn get_feed(
         limit,
         requester_id: Some(user_id),
     };
-    let follows_req = social_grpc::GetFollowsReq {
+    let follows_req = follows_grpc::GetFollowsReq {
         user_id,
         last_id: cursor.last_follows_id,
         limit,

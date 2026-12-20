@@ -11,14 +11,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ],
         &["proto/catalog"],
     )?;
-    tonic_prost_build::configure().compile_protos(
-        &[
-            "proto/social/social_types.proto",
-            "proto/social/follows.proto",
-            "proto/social/comments.proto",
-        ],
-        &["proto/social"],
-    )?;
+    tonic_prost_build::compile_protos("proto/follows/follows.proto")?;
+    tonic_prost_build::compile_protos("proto/comments/comments.proto")?;
     tonic_prost_build::compile_protos("proto/notifications/notifications.proto")?;
     Ok(())
 }

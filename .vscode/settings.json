@@ -4,7 +4,8 @@
             "--proto_path=proto/auth",
             "--proto_path=proto/identity",
             "--proto_path=proto/catalog",
-            "--proto_path=proto/social"
+            "--proto_path=proto/follows",
+            "--proto_path=proto/comments"
         ]
     }
 }

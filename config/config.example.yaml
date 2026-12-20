@@ -1,7 +1,8 @@
 services:
   identity: "http://host.docker.internal:9543"
   catalog: "http://host.docker.internal:7878"
-  social: "http://host.docker.internal:7987"
+  follows: "http://host.docker.internal:7987"
+  comments: "http://host.docker.internal:7989"
   notifications: "http://host.docker.internal:7988"
 
 auth:

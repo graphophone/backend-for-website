@@ -3,12 +3,11 @@ use std::{collections::HashMap, sync::Arc};
 use crate::{
     clients::{
         catalog::catalog_grpc,
-        comments::CommentsClient,
-        follows::FollowsClient,
+        comments::{CommentsClient, comments_grpc},
+        follows::{FollowsClient, follows_grpc},
         identity::{IdentityClient, identity_grpc},
         likes::LikesClient,
         playlists::PlaylistsClient,
-        social::social_grpc,
         tracks::TracksClient,
     },
     handlers::{
@@ -90,7 +89,7 @@ async fn get_user_follows_count(
     let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
     let mut follows_client = state.follows_client;
 
-    let req = social_grpc::GetFollowsCountReq {
+    let req = follows_grpc::GetFollowsCountReq {
         user_id,
         requester_id,
     };
@@ -301,7 +300,7 @@ async fn toggle_follow(
         return Err(HandlerError::NotFound);
     }
 
-    let req = social_grpc::ToggleFollowReq {
+    let req = follows_grpc::ToggleFollowReq {
         followee_id,
         follower_id,
     };
@@ -314,7 +313,7 @@ async fn toggle_follow(
 }
 
 async fn to_follows_data(
-    follows: Vec<social_grpc::FollowData>,
+    follows: Vec<follows_grpc::FollowData>,
     identity_client: IdentityClient,
 ) -> Result<Vec<FollowData>, tonic::Status> {
     let user_ids = follows.iter().map(|v| v.user_id).collect();
@@ -341,7 +340,7 @@ async fn get_user_followings(
     let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
     let mut follows_client = state.follows_client;
 
-    let req = social_grpc::GetFollowsReq {
+    let req = follows_grpc::GetFollowsReq {
         user_id,
         last_id: query.last_id,
         limit: query.limit,
@@ -372,7 +371,7 @@ async fn get_user_followers(
     let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
     let mut follows_client = state.follows_client;
 
-    let req = social_grpc::GetFollowsReq {
+    let req = follows_grpc::GetFollowsReq {
         user_id,
         last_id: query.last_id,
         limit: query.limit,
@@ -401,7 +400,7 @@ async fn get_follows_counts(
     if user_ids.is_empty() {
         return HashMap::new();
     }
-    let req = social_grpc::GetFollowsCountsReq {
+    let req = follows_grpc::GetFollowsCountsReq {
         user_ids,
         requester_id,
     };
@@ -471,7 +470,7 @@ async fn get_trending_users(
     let mut follows_client = state.follows_client;
     let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
-    let req = social_grpc::GetTrendingUsersReq {
+    let req = follows_grpc::GetTrendingUsersReq {
         limit,
         requester_id,
     };
@@ -574,13 +573,13 @@ async fn get_recent_user_actions(
         limit,
         requester_id,
     };
-    let comments_req = social_grpc::GetUserCommentsReq {
+    let comments_req = comments_grpc::GetUserCommentsReq {
         user_id,
         last_id: cursor.last_comments_id,
         limit,
         requester_id,
     };
-    let follows_req = social_grpc::GetFollowsReq {
+    let follows_req = follows_grpc::GetFollowsReq {
         user_id,
         last_id: cursor.last_follows_id,
         limit,

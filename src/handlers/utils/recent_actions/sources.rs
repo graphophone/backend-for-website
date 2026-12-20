@@ -2,9 +2,13 @@ use tonic::Status;
 
 use crate::{
     clients::{
-        catalog::catalog_grpc, comments::CommentsClient, follows::FollowsClient,
-        identity::IdentityClient, likes::LikesClient, playlists::PlaylistsClient,
-        social::social_grpc, tracks::TracksClient,
+        catalog::catalog_grpc,
+        comments::{CommentsClient, comments_grpc},
+        follows::{FollowsClient, follows_grpc},
+        identity::IdentityClient,
+        likes::LikesClient,
+        playlists::PlaylistsClient,
+        tracks::TracksClient,
     },
     handlers::{
         comments::{dto::CommentData, get_user_comments_page},
@@ -80,7 +84,7 @@ pub async fn get_recent_playlists(
 pub async fn get_recent_user_comments(
     comments_client: CommentsClient,
     tracks_client: TracksClient,
-    req: social_grpc::GetUserCommentsReq,
+    req: comments_grpc::GetUserCommentsReq,
     commenter: Option<BasicUserData>,
 ) -> Result<RecentActionsSource, Status> {
     let user_id = req.user_id;
@@ -189,7 +193,7 @@ pub async fn get_recent_user_playlist_likes(
 pub async fn get_recent_user_follows(
     mut follows_client: FollowsClient,
     identity_client: IdentityClient,
-    req: social_grpc::GetFollowsReq,
+    req: follows_grpc::GetFollowsReq,
 ) -> Result<RecentActionsSource, Status> {
     let user_id = req.user_id;
     let page = follows_client
@@ -223,7 +227,7 @@ pub async fn get_recent_user_follows(
 pub async fn get_recent_followings_follows(
     mut follows_client: FollowsClient,
     identity_client: IdentityClient,
-    req: social_grpc::GetFollowsReq,
+    req: follows_grpc::GetFollowsReq,
 ) -> Result<RecentActionsSource, Status> {
     let page = follows_client
         .get_recent_followings_follows(req)

@@ -1,8 +1,6 @@
 syntax = "proto3";
 
-package social;
-
-import "social_types.proto";
+package follows;
 
 service Follows {
     rpc GetFollowsCount(GetFollowsCountReq) returns (FollowsCountData);

@@ -1,8 +1,6 @@
 syntax = "proto3";
 
-package social;
-
-import "social_types.proto";
+package comments;
 
 service Comments {
     rpc CreateComment(CreateCommentReq) returns (Empty);
@@ -72,3 +70,5 @@ message CommentData {
     int64 like_count = 6;
     bool is_liked = 7;
 }
+
+message Empty {}

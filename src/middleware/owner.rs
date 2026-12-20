@@ -1,7 +1,9 @@
 use crate::{
     clients::{
-        catalog::catalog_grpc, comments::CommentsClient, playlists::PlaylistsClient,
-        social::social_grpc, tracks::TracksClient,
+        catalog::catalog_grpc,
+        comments::{CommentsClient, comments_grpc},
+        playlists::PlaylistsClient,
+        tracks::TracksClient,
     },
     handlers::error::HandlerError,
 };
@@ -36,7 +38,7 @@ pub async fn comment_owner_middleware(
     next: Next,
 ) -> Result<Response, HandlerError> {
     match comments_client
-        .check_owner(social_grpc::CheckCommentOwnerReq {
+        .check_owner(comments_grpc::CheckCommentOwnerReq {
             user_id,
             comment_id,
         })

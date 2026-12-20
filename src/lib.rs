@@ -43,7 +43,8 @@ pub async fn run(conf: config::Config) -> Result<()> {
     let auth_channel = BalancedChannel::build("auth", &conf.services.auth)?;
     let identity_channel = BalancedChannel::build("identity", &conf.services.identity)?;
     let catalog_channel = BalancedChannel::build("catalog", &conf.services.catalog)?;
-    let social_channel = BalancedChannel::build("social", &conf.services.social)?;
+    let follows_channel = BalancedChannel::build("follows", &conf.services.follows)?;
+    let comments_channel = BalancedChannel::build("comments", &conf.services.comments)?;
     let notifications_channel =
         BalancedChannel::build("notifications", &conf.services.notifications)?;
 
@@ -53,8 +54,8 @@ pub async fn run(conf: config::Config) -> Result<()> {
     let tracks_client = TracksClient::new(catalog_channel.clone());
     let likes_client = LikesClient::new(catalog_channel.clone());
     let playlists_client = PlaylistsClient::new(catalog_channel);
-    let follows_client = FollowsClient::new(social_channel.clone());
-    let comments_client = CommentsClient::new(social_channel);
+    let follows_client = FollowsClient::new(follows_channel);
+    let comments_client = CommentsClient::new(comments_channel);
     let notifications_client = NotificationsClient::new(notifications_channel);
 
     let access_token_decoder = Arc::new(AccessTokenDecoder::new(&conf.auth.jwt_secret));

@@ -12,8 +12,10 @@ use axum_cookie::{CookieLayer, CookieManager};
 
 use crate::{
     clients::{
-        catalog::catalog_grpc, comments::CommentsClient, identity::IdentityClient,
-        social::social_grpc, tracks::TracksClient,
+        catalog::catalog_grpc,
+        comments::{CommentsClient, comments_grpc},
+        identity::IdentityClient,
+        tracks::TracksClient,
     },
     handlers::{
         comments::dto::{
@@ -73,7 +75,7 @@ async fn create_comment(
     let track_uploader_id =
         check_track_visible(state.tracks_client, body.track_id, Some(user_id)).await?;
 
-    let req = social_grpc::CreateCommentReq {
+    let req = comments_grpc::CreateCommentReq {
         track_id: body.track_id,
         user_id,
         content: body.content,
@@ -94,7 +96,7 @@ async fn delete_comment(
     State(state): State<CommentsState>,
     Path(comment_id): Path<i64>,
 ) -> Result<Response, HandlerError> {
-    let req = social_grpc::CommentId { comment_id };
+    let req = comments_grpc::CommentId { comment_id };
     let mut comments_client = state.comments_client;
 
     comments_client
@@ -113,7 +115,7 @@ async fn update_comment(
 ) -> Result<Response, HandlerError> {
     validate_body(&body)?;
 
-    let req = social_grpc::UpdateCommentReq {
+    let req = comments_grpc::UpdateCommentReq {
         comment_id,
         new_content: body.new_content,
     };
@@ -133,7 +135,7 @@ async fn toggle_comment_like(
     Extension(user_id): Extension<i64>,
     Path(comment_id): Path<i64>,
 ) -> Result<Response, HandlerError> {
-    let req = social_grpc::ToggleCommentLikeReq {
+    let req = comments_grpc::ToggleCommentLikeReq {
         comment_id,
         user_id,
     };
@@ -158,7 +160,7 @@ async fn get_track_comments(
     let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
     let mut comments_client = state.comments_client;
 
-    let req = social_grpc::GetTrackCommentsReq {
+    let req = comments_grpc::GetTrackCommentsReq {
         track_id,
         last_id: query.last_id,
         limit: query.limit,
@@ -200,7 +202,7 @@ async fn get_track_comments(
 pub async fn get_user_comments_page(
     mut comments_client: CommentsClient,
     tracks_client: TracksClient,
-    req: social_grpc::GetUserCommentsReq,
+    req: comments_grpc::GetUserCommentsReq,
 ) -> Result<CommentsPage, tonic::Status> {
     let requester_id = req.requester_id;
     let comments_page = comments_client.get_user_comments(req).await?.into_inner();
@@ -235,7 +237,7 @@ async fn get_user_comments(
 ) -> Result<Response, HandlerError> {
     let requester_id = get_user_id_from_cookies(&state.access_token_decoder, &cookies);
 
-    let req = social_grpc::GetUserCommentsReq {
+    let req = comments_grpc::GetUserCommentsReq {
         user_id,
         last_id: query.last_id,
         limit: query.limit,

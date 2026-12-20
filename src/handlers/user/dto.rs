@@ -1,5 +1,5 @@
 use crate::{
-    clients::{identity::identity_grpc, social::social_grpc},
+    clients::{follows::follows_grpc, identity::identity_grpc},
     handlers::utils::validation::validate_image_mime_type,
     util::password::validate_password,
 };
@@ -64,8 +64,8 @@ pub struct FollowsCountData {
     pub is_followed: bool,
 }
 
-impl From<social_grpc::FollowsCountData> for FollowsCountData {
-    fn from(follows_count: social_grpc::FollowsCountData) -> Self {
+impl From<follows_grpc::FollowsCountData> for FollowsCountData {
+    fn from(follows_count: follows_grpc::FollowsCountData) -> Self {
         FollowsCountData {
             follower_count: follows_count.follower_count,
             following_count: follows_count.following_count,
@@ -80,8 +80,8 @@ pub struct UserFollowData {
     pub is_followed: bool,
 }
 
-impl From<social_grpc::UserFollowData> for UserFollowData {
-    fn from(data: social_grpc::UserFollowData) -> Self {
+impl From<follows_grpc::UserFollowData> for UserFollowData {
+    fn from(data: follows_grpc::UserFollowData) -> Self {
         UserFollowData {
             is_followed: data.is_followed,
         }
@@ -96,7 +96,7 @@ pub struct FollowData {
 }
 
 impl FollowData {
-    pub fn new(follow: social_grpc::FollowData, user: BasicUserData) -> Self {
+    pub fn new(follow: follows_grpc::FollowData, user: BasicUserData) -> Self {
         FollowData {
             user,
             follows_count: follow.follows_count.map(FollowsCountData::from),
