@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::{
     Extension, Json, Router,
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     middleware::from_fn_with_state,
     response::{IntoResponse, Response},
@@ -138,6 +138,26 @@ async fn mark_notifications_read(
     Ok(StatusCode::OK.into_response())
 }
 
+#[axum::debug_handler]
+async fn mark_notification_read(
+    State(state): State<NotificationsState>,
+    Extension(user_id): Extension<i64>,
+    Path(notification_id): Path<i64>,
+) -> Result<Response, HandlerError> {
+    let mut notifications_client = state.notifications_client;
+
+    let req = notifications_grpc::MarkNotificationReadReq {
+        user_id,
+        notification_id,
+    };
+    notifications_client
+        .mark_notification_read(req)
+        .await
+        .map_err(|_| HandlerError::InternalError)?;
+
+    Ok(StatusCode::OK.into_response())
+}
+
 pub fn create_notifications_router(
     access_token_decoder: Arc<AccessTokenDecoder>,
     notifications_client: NotificationsClient,
@@ -149,6 +169,7 @@ pub fn create_notifications_router(
         .route("/", get(get_notifications))
         .route("/unread-count", get(get_unread_count))
         .route("/read", patch(mark_notifications_read))
+        .route("/{notification_id}/read", patch(mark_notification_read))
         .layer(from_fn_with_state(access_token_decoder, auth_middleware))
         .with_state(NotificationsState {
             notifications_client,
